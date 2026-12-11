@@ -66,17 +66,27 @@
 
 ## 安装 / 升级
 
-真实的 Gitea 仓库：`https://git.jianxiao.net:8043/liuxiaomu/dsh-session-cleaner.git`（GitHub 镜像 `liuxiaomutou/dsh-session-cleaner`）。
+源仓库（Gitea）：`https://git.jianxiao.net:8043/liuxiaomu/dsh-session-cleaner.git`
 
 ```bash
-# 全新安装（github: 依赖）
+# 从 Gitea 安装（推荐，源仓库）
+dsh plugin --profile web add 'dsh-session-cleaner@git+https://git.jianxiao.net:8043/liuxiaomu/dsh-session-cleaner.git'
+
+# 从 GitHub 安装（需先建好镜像仓库 liuxiaomutou/dsh-session-cleaner）
 dsh plugin --profile web add 'dsh-session-cleaner@github:liuxiaomutou/dsh-session-cleaner'
 
-# 从本地目录安装
+# 从本地目录安装（离线 / 调试）
 dsh plugin --profile web add link:/path/to/dsh-session-cleaner
+
+# 升级已装版本
+pnpm --dir <DSH_HOME>/profiles/web update dsh-session-cleaner
 
 # 装完重启 DSH（桌面端重启或 dsh restart）
 ```
+
+> GitHub 推送镜像已配置（Gitea → `https://github.com/liuxiaomutou/dsh-session-cleaner`，
+> 每 8 小时或每次提交后同步）。若该 GitHub 仓库尚未创建，镜像会报
+> `remote: Repository not found.`，此时请用上面的 Gitea 地址安装。
 
 > 从旧插件 `dsh-automation-session-cleaner` 迁移：先在插件页卸载旧插件（否则两个包会同时挂载、重复清理），
 > 再安装本插件。旧名的日志 `/data/dsh/dsh-automation-session-cleaner.log` 不会被继续写入，
