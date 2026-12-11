@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-cleaner",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "按会话类型（任务/定时/频道）自动归档；删除只从归档区删除，未被归档的会话永远不会被删除。Per-type session cleanup: archive by type, delete only from the archive.",
   "type": "module",
   "exports": {

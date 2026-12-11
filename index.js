@@ -266,6 +266,16 @@ function isResident(ctx, id) {
   }
 }
 
+/**
+ * 收藏（pin）的会话一律跳过：既不自动归档，也永不删除。
+ * 收藏列表存在 Workspace 注册表（storages/workspace.json 的 global.pinnedSessionIds），
+ * 与 archivedSessionIds 同级，手动归档的会话同样保留在列表里。
+ */
+function isPinned(registry, id) {
+  const pinned = registry?.pinnedSessionIds
+  return Array.isArray(pinned) && pinned.includes(id)
+}
+
 /** Finish a delete: detach from every workspace and clear the archive mark. */
 async function settleRegistry(registry, id) {
   let entities = []
@@ -373,6 +383,7 @@ export async function cleanupOnce(ctx, config) {
     archived: 0,
     purged: 0,
     skipped: 0,
+    pinned: 0,
     task: 0,
     automation: 0,
     im: 0,
@@ -414,6 +425,13 @@ export async function cleanupOnce(ctx, config) {
     if (age === null) {
       logLine('[skip] no reliable timestamp for ' + id)
       counts.skipped += 1
+      continue
+    }
+    // 收藏（favorited / pinned）的会话永远不动：即使已归档、即使超过删除天数。
+    if (isPinned(registry, id)) {
+      logLine('[skip] pinned session is never archived or deleted: ' + id)
+      counts.skipped += 1
+      counts.pinned += 1
       continue
     }
     const alreadyArchived = Array.isArray(registry?.archivedSessionIds)
@@ -478,7 +496,7 @@ export async function cleanupOnce(ctx, config) {
   }
   logLine(
     `[sweep] done archived=${counts.archived} purged=${counts.purged} skipped=${counts.skipped} ` +
-      `deleted(task=${counts.task},automation=${counts.automation},im=${counts.im})`,
+      `pinned=${counts.pinned} deleted(task=${counts.task},automation=${counts.automation},im=${counts.im})`,
   )
 }
 
