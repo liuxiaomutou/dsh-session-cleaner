@@ -440,9 +440,10 @@ export async function cleanupOnce(ctx, config) {
 
     if (!policy.delete) continue
     if (age < deleteDays) continue
-    // 只有「该类型确实要求先归档」时才强制归档前置；否则到点直接删。
-    if (policy.archive && !effectivelyArchived) {
-      logLine('[skip] delete requires archived session: ' + id)
+    // 删除只作用于「已在归档区」的会话：没有归档的会话一律不动，
+    // 无论该类型是否勾了自动归档（手动归档的会话同样适用）。
+    if (!effectivelyArchived) {
+      logLine('[skip] delete only applies to archived sessions: ' + id)
       counts.skipped += 1
       continue
     }

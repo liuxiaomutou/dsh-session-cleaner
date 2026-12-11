@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-cleaner",
-  "version": "0.3.0",
-  "description": "按会话类型（任务/定时/IM）自动归档或删除会话，天数、类型与动作均可在设置面板修改。Per-type session cleanup with configurable archive/delete actions.",
+  "version": "0.3.1",
+  "description": "按会话类型（任务/定时/IM）自动归档；删除只从归档区删除，天数、类型与动作均可在设置面板修改。Per-type session cleanup: archive by type, delete only removes archived sessions.",
   "type": "module",
   "exports": {
     ".": "./index.js",
