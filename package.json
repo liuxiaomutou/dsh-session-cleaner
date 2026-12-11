@@ -1,0 +1,21 @@
+{
+  "name": "dsh-automation-session-cleaner",
+  "version": "0.1.1",
+  "description": "自动归档/删除定时任务生成的会话（仅 dsh-automation-session-* 前缀），可配置天数。Auto-archive and purge scheduled-task sessions only.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.zh-CN.md"
+  ],
+  "license": "MIT",
+  "keywords": ["dsh", "dsh-plugin", "cordis", "automation", "session-cleanup"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
