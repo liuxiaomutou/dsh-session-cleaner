@@ -1,4 +1,4 @@
-# 会话清理（dsh-session-cleaner） v0.3.0
+# 会话清理（dsh-session-cleaner） v0.3.2
 
 按**会话类型**分别决定动作（归档 / 删除），不再只清理定时任务会话。
 旧名 `dsh-automation-session-cleaner` v0.2.0 已由本插件取代。
@@ -8,15 +8,15 @@
 | 类型 | 判定规则 | 默认「归档」 | 默认「删除」 |
 | --- | --- | --- | --- |
 | 任务会话 `task` | ID 以 `session-` 开头，且不是子智能体 | 否 | **是** |
-| 定时任务会话 `automation` | ID 以 `dsh-automation-session-` 开头 | 是 | 是 |
-| IM 会话 `im` | ID 以 `dsh-im-session-` / `im:` / `xiaoyi-listen-` 开头 | 是 | 是 |
+| 定时会话 `automation` | ID 以 `dsh-automation-session-` 开头 | 是 | 是 |
+| 频道会话 `im` | ID 以 `dsh-im-session-` / `im:` / `xiaoyi-listen-` 开头 | 是 | 是 |
 
 - 永不触碰：子智能体会话（存储头 `origin: "subagent"` 或带 `parentSession`）以及无法归类的 ID。
 - 两个开关都关掉的类型 = 该类会话完全不动。
-- 默认即「定时任务与 IM 都归档+删除；任务会话只删除不归档」。
-- **删除只作用于归档区**：只有已经在归档区（自动归档或你手动归档）的会话才会被删；
+**未被归档的会话永远不会被删除。** 删除只从归档区里删：只有已经在归档区（自动归档或你手动归档）的会话才会被删；
   从未归档的会话即使到了删除天数也一律不动。所以「任务会话只勾删除」意味着它们不会被自动删除，
-  除非你先手动归档、或把任务会话的「归档」也勾上（3 天进归档、15 天删除）。
+  除非你先手动归档、或把任务会话的「归档」也勾上（7 天进归档、30 天删除）。
+- 默认即「定时会话与频道会话都归档+删除；任务会话只删除不归档」。
 
 ## 动作语义
 
@@ -34,19 +34,19 @@
 - 跳过无法解析时间戳的会话。
 - 删除前要求会话已在归档区（`archivedSessionIds`），未归档一律跳过。
 - 删除前校验会话目录确实位于 `<DSH_HOME>/sessions` 之下，且目录名与会话 ID 完全一致。
-- `dryRun` 打开时只写日志，不归档也不删除。
 
 ## 设置面板
 
 在 **设置 → 会话清理**（`settings.section`，插件名 `dsh-session-cleaner`）可以看到：
 
 - 启用自动清理（总开关）
-- **会话类型 × 动作** 矩阵（任务 / 定时任务 / IM，各两列：归档、删除）
-- 归档天数、删除天数、扫描间隔（分钟）、演练模式
+- **会话类型 × 动作** 矩阵（任务会话 / 定时会话 / 频道会话，各两列：归档、删除）
+- 归档天数、删除天数、扫描间隔（分钟）
+- 常驻提示「未被归档的会话永远不会被删除。」
 - 恢复默认值
 
 改动即时生效（`Config` 的叶子字段全部标了 `.volatile()`，无需重启、不写盘也不丢）。
-摘要行形如：`归档 3 天 · 删除 15 天 · 每 60 分钟扫描 · 已启用（任务会话:D · 定时任务会话:A+D · IM 会话:A+D）`。
+摘要行形如：`归档 7 天 · 删除 30 天 · 每 1440 分钟扫描 · 已启用（任务会话:D · 定时会话:A+D · 频道会话:A+D）`。
 
 同一份表单也挂在插件页的包级配置（`plugins.bundle.config`）与行详情（`plugins.row.config`）上。
 
@@ -57,14 +57,13 @@
 | `enabled` | `true` | 总开关；关闭后只保留定时器，不动任何会话 |
 | `types.task.archive` | `false` | 任务会话是否归档 |
 | `types.task.delete` | `true` | 是否删除**已归档**的任务会话 |
-| `types.automation.archive` | `true` | 定时任务会话是否归档 |
-| `types.automation.delete` | `true` | 定时任务会话是否删除 |
-| `types.im.archive` | `true` | IM 会话是否归档 |
-| `types.im.delete` | `true` | IM 会话是否删除 |
-| `archiveAfterDays` | `3` | 最后活动后多少天归档（1–3650） |
-| `deleteAfterDays` | `15` | 最后活动后多少天删除（1–3650）；存在「归档+删除」类型时须 ≥ `archiveAfterDays` |
-| `checkIntervalMinutes` | `60` | 扫描间隔（分钟，1–1440） |
-| `dryRun` | `false` | 只写日志、不实际归档/删除 |
+| `types.automation.archive` | `true` | 定时会话是否归档 |
+| `types.automation.delete` | `true` | 是否删除**已归档**的定时会话 |
+| `types.im.archive` | `true` | 频道会话是否归档 |
+| `types.im.delete` | `true` | 是否删除**已归档**的频道会话 |
+| `archiveAfterDays` | `7` | 最后活动后多少天归档（1–3650） |
+| `deleteAfterDays` | `30` | 最后活动后多少天从归档区删除（1–3650）；存在「归档+删除」类型时须 ≥ `archiveAfterDays` |
+| `checkIntervalMinutes` | `1440` | 扫描间隔（分钟，1–1440，默认每天一次） |
 
 「最后活动时间」取值顺序：定时任务运行记录的 `finishedAt` → `startedAt` → 会话目录内最新的 mtime → 存储头的 `createdAt`。
 
@@ -104,7 +103,7 @@ pnpm --dir <DSH_HOME>/profiles/web update dsh-session-cleaner
 2. `$DSH_HOME/dsh-session-cleaner.log`
 3. `/tmp/dsh-session-cleaner.log`
 
-每轮扫描开始写 `[sweep] config types=task:-D,automation:AD,im:AD archiveDays=3 deleteDays=15`，
+每轮扫描开始写 `[sweep] config types=task:-D,automation:AD,im:AD archiveDays=7 deleteDays=30`，
 结束写 `[sweep] done archived=… purged=… skipped=… deleted(task=…,automation=…,im=…)`。
 单条动作形如 `[archive] <id> type=automation age=4.2d`、`[delete] <id> type=task bytes=…`、
 `[skip] type disabled task <id>`。
@@ -115,4 +114,4 @@ pnpm --dir <DSH_HOME>/profiles/web update dsh-session-cleaner
 dsh plugin --profile web remove dsh-session-cleaner
 ```
 
-卸载插件不会恢复已删除的会话数据；建议先开 `dryRun` 观察一轮日志，确认目标范围再关闭。
+卸载插件不会恢复已删除的会话数据。首次上线建议把「扫描间隔」临时调小，观察一轮日志里的 `[skip] delete only applies to archived sessions` 与 `[archive]` 行，确认范围后再改回 1440。

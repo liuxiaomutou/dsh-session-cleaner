@@ -37,10 +37,9 @@ function actionPair(archive, remove) {
 
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
-  archiveAfterDays: z.number().step(1).min(1).max(3650).default(3).volatile(),
-  deleteAfterDays: z.number().step(1).min(1).max(3650).default(15).volatile(),
-  checkIntervalMinutes: z.number().step(1).min(1).max(1440).default(60).volatile(),
-  dryRun: z.boolean().default(false).volatile(),
+  archiveAfterDays: z.number().step(1).min(1).max(3650).default(7).volatile(),
+  deleteAfterDays: z.number().step(1).min(1).max(3650).default(30).volatile(),
+  checkIntervalMinutes: z.number().step(1).min(1).max(1440).default(1440).volatile(),
   // 默认：定时任务与 IM 都「归档 + 删除」；普通任务只「删除」，不归档。
   types: z.object({
     task: actionPair(false, true),
@@ -336,9 +335,8 @@ export async function cleanupOnce(ctx, config) {
     logLine('[sweep] disabled by config')
     return
   }
-  const archiveDays = intCfg(config, 'archiveAfterDays', 3, 1, 3650)
-  const deleteDays = intCfg(config, 'deleteAfterDays', 15, 1, 3650)
-  const dryRun = cfg(config, 'dryRun', false) === true
+  const archiveDays = intCfg(config, 'archiveAfterDays', 7, 1, 3650)
+  const deleteDays = intCfg(config, 'deleteAfterDays', 30, 1, 3650)
   const policies = {
     task: policyOf(config, 'task'),
     automation: policyOf(config, 'automation'),
@@ -380,7 +378,7 @@ export async function cleanupOnce(ctx, config) {
     im: 0,
   }
 
-  logLine(`[sweep] candidates=${ids.size} runs=${runs.size} dirs=${dirs.size} stored=${headers.size} dryRun=${dryRun}`)
+  logLine(`[sweep] candidates=${ids.size} runs=${runs.size} dirs=${dirs.size} stored=${headers.size}`)
   for (const id of ids) {
     const header = headers.get(id) ?? null
     const type = classify(id, header)
@@ -423,17 +421,12 @@ export async function cleanupOnce(ctx, config) {
     let effectivelyArchived = alreadyArchived
 
     if (policy.archive && age >= archiveDays) {
-      if (dryRun) {
-        effectivelyArchived = true
-        logLine('[dry] would archive ' + id + ' type=' + type + ' age=' + age.toFixed(1) + 'd')
-      } else {
-        try {
-          const changed = await archiveSession(registry, id)
-          effectivelyArchived = changed || alreadyArchived
-          if (changed) logLine('[archive] ' + id + ' type=' + type + ' age=' + age.toFixed(1) + 'd')
-        } catch (error) {
-          logLine('[archive] failed ' + id + ': ' + String(error))
-        }
+      try {
+        const changed = await archiveSession(registry, id)
+        effectivelyArchived = changed || alreadyArchived
+        if (changed) logLine('[archive] ' + id + ' type=' + type + ' age=' + age.toFixed(1) + 'd')
+      } catch (error) {
+        logLine('[archive] failed ' + id + ': ' + String(error))
       }
       if (effectivelyArchived) counts.archived += 1
     }
@@ -457,37 +450,29 @@ export async function cleanupOnce(ctx, config) {
         counts.skipped += 1
         continue
       }
-      if (dryRun) {
-        logLine('[dry] would delete ' + id + ' type=' + type + ' dir=' + facts.sessionDir)
-      } else {
-        try {
-          const result = removeSessionArtifacts({
-            sessionId: id,
-            sessionsRoot,
-            sessionDir: facts.sessionDir,
-            projCacheRoot,
-            projCacheFile: facts.projCacheFile,
-          })
-          logLine('[delete] ' + id + ' type=' + type + ' bytes=' + result.bytes + ' removed=' + result.removed.join(','))
-        } catch (error) {
-          logLine('[delete] failed ' + id + ': ' + String(error))
-          counts.skipped += 1
-          continue
-        }
+      try {
+        const result = removeSessionArtifacts({
+          sessionId: id,
+          sessionsRoot,
+          sessionDir: facts.sessionDir,
+          projCacheRoot,
+          projCacheFile: facts.projCacheFile,
+        })
+        logLine('[delete] ' + id + ' type=' + type + ' bytes=' + result.bytes + ' removed=' + result.removed.join(','))
+      } catch (error) {
+        logLine('[delete] failed ' + id + ': ' + String(error))
+        counts.skipped += 1
+        continue
       }
     } else {
       logLine('[delete] log already absent, settling registry only: ' + id)
     }
-    if (!dryRun) {
-      try {
-        await settleRegistry(registry, id)
-      } catch (error) {
-        logLine('[settle] failed ' + id + ': ' + String(error))
-      }
-      broadcastRemoved(ctx, id)
-    } else {
-      logLine('[dry] would settle registry for ' + id)
+    try {
+      await settleRegistry(registry, id)
+    } catch (error) {
+      logLine('[settle] failed ' + id + ': ' + String(error))
     }
+    broadcastRemoved(ctx, id)
     counts.purged += 1
     counts[type] += 1
   }
@@ -506,7 +491,7 @@ export function apply(ctx, config) {
       if (timer) clearTimeout(timer)
       timer = setTimeout(async () => {
         if (stopped) return
-        const minutes = intCfg(config, 'checkIntervalMinutes', 60, 1, 1440)
+        const minutes = intCfg(config, 'checkIntervalMinutes', 1440, 1, 1440)
         try {
           await cleanupOnce(ctx, config)
         } catch (error) {

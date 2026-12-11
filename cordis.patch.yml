@@ -4,10 +4,9 @@
       name: 'dsh-session-cleaner'
       config:
         enabled: true
-        archiveAfterDays: 3
-        deleteAfterDays: 15
-        checkIntervalMinutes: 60
-        dryRun: false
+        archiveAfterDays: 7
+        deleteAfterDays: 30
+        checkIntervalMinutes: 1440
         types:
           task:
             archive: false
