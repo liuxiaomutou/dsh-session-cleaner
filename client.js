@@ -1,11 +1,12 @@
 /* global window */
 
 /**
- * 定时任务会话自动清理 — 浏览器半侧（配置界面）。
+ * 会话清理（会话类型 × 动作）— 浏览器半侧（配置界面）。
  *
- * 宿主半侧 index.js 用 schemastery 声明了 5 个 .volatile() 字段，因此
- * dsh-settings 的 describe() 会为条目 `dsh-automation-session-cleaner`
- * 暴露一个可写表单；这里通过 ctx.configForms.get(ENTRY_ID) 拿同一份表单。
+ * 宿主半侧 index.js 用 schemastery 声明了 .volatile() 字段（含嵌套的
+ * types.<type>.<action>），因此 dsh-settings 的 describe() 会为条目
+ * `dsh-session-cleaner` 暴露一个可写表单；这里通过 ctx.configForms.get(ENTRY_ID)
+ * 拿同一份表单，嵌套字段用 path: ['types', 'task', 'archive'] 写入。
  *
  * 注册三个座位：
  *   1) settings.section                        —— 设置面板里的独立页（用户最容易找到的地方）
@@ -13,20 +14,23 @@
  *   3) plugins.row.config (key=包名#行id)      —— 插件行详情页
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-automation-session-cleaner',
+  id: 'dsh-session-cleaner',
 
   factory(require) {
     const React = require('react')
 
     const h = React.createElement
 
-    const NS = 'dsh-automation-session-cleaner'
+    const NS = 'dsh-session-cleaner'
 
     // 等于 package.json 的 name，也是 cordis.patch.yml 里的行 id / 设置命名空间。
-    const ENTRY_ID = 'dsh-automation-session-cleaner'
+    const ENTRY_ID = 'dsh-session-cleaner'
 
     // cordis.patch.yml 里 insert 的行 id（plugins.row.config 的 key = `<包名>#<行 id>`）。
-    const ROW_ID = 'dsh-automation-session-cleaner'
+    const ROW_ID = 'dsh-session-cleaner'
+
+    // 三个可清理的会话类型，顺序即界面顺序。
+    const TYPES = ['task', 'automation', 'im']
 
     const DEFAULTS = {
       enabled: true,
@@ -34,6 +38,14 @@ window.__ModuleLoader__.load({
       deleteAfterDays: 15,
       checkIntervalMinutes: 60,
       dryRun: false,
+      types: {
+        // 普通任务会话：只删除，不归档。
+        task: { archive: false, delete: true },
+        // 定时任务会话：归档 + 删除。
+        automation: { archive: true, delete: true },
+        // IM / 小艺会话：归档 + 删除。
+        im: { archive: true, delete: true },
+      },
     }
 
     const LIMITS = {
@@ -44,10 +56,10 @@ window.__ModuleLoader__.load({
 
     const DICTIONARIES = {
       zh: {
-        nav: '定时任务会话清理',
-        title: '定时任务会话自动清理',
+        nav: '会话清理',
+        title: '会话自动清理',
         intro:
-          '只处理定时任务生成的会话（ID 以 dsh-automation-session- 开头）；普通聊天与 IM 会话永不触碰。',
+          '按会话类型分别选择动作：归档只是把会话移入归档区（仍可找回），删除会移除会话日志与投影缓存（附件不删）。到点先归档、到了删除天数再删除。',
         loading: '正在读取配置…',
         unavailable: '当前无法读取或修改该插件的配置。',
         saving: '保存中…',
@@ -56,26 +68,40 @@ window.__ModuleLoader__.load({
         reset: '恢复默认值',
         enabled: '启用自动清理',
         enabledHint: '关闭后不再归档或删除任何会话（定时器仍在，只是不再动手）。',
+        typesTitle: '会话类型 × 动作',
+        typesHint: '两个开关都不选 = 该类会话永不清理。',
+        colArchive: '归档',
+        colDelete: '删除',
+        type_task: '任务会话',
+        type_taskHint: '普通对话 / 只以 session- 开头的交互会话。',
+        type_automation: '定时任务会话',
+        type_automationHint: '定时任务运行时生成的 dsh-automation-session-* 会话。',
+        type_im: 'IM 会话',
+        type_imHint: 'IM 通道（dsh-im-session-* / im:*）与小艺监听（xiaoyi-listen-*）会话。',
+        neverTouched: '子智能体会话（subagent）与未知前缀的会话永不会被清理。',
         archiveAfterDays: '归档天数',
-        archiveAfterDaysHint: '运行结束后多少天把会话标记为归档（会话仍保留，可在归档区找到）。',
+        archiveAfterDaysHint: '会话最后活动后多少天标记为归档。',
         deleteAfterDays: '删除天数',
-        deleteAfterDaysHint: '运行结束后多少天删除已归档会话的日志与投影缓存（附件不删）。',
+        deleteAfterDaysHint: '会话最后活动后多少天删除日志与投影缓存（若该类勾了归档，则先归档再删除）。',
         checkIntervalMinutes: '扫描间隔（分钟）',
         checkIntervalMinutesHint: '清理服务多久检查一次，默认 60 分钟。',
         dryRun: '演练模式',
         dryRunHint: '只写日志、不实际归档或删除，用来先确认目标范围。',
         invalidRange: '删除天数不能小于归档天数，否则清理会被跳过。',
+        noAction: '所有会话类型的动作都关掉了，清理不会做任何事。',
         summary: '归档 {archive} 天 · 删除 {delete} 天 · 每 {interval} 分钟扫描 · ',
+        summaryTypes: '（{types}）',
         summaryOn: '已启用',
         summaryOff: '已停用',
         days: '天',
         minutes: '分钟',
+        dash: '—',
       },
       en: {
-        nav: 'Scheduled session cleanup',
-        title: 'Scheduled-task session cleanup',
+        nav: 'Session cleanup',
+        title: 'Automatic session cleanup',
         intro:
-          'Only sessions created by scheduled tasks (ids starting with dsh-automation-session-) are touched; ordinary chats and IM sessions never are.',
+          'Pick an action per session type: archiving only moves a session into the archive (still recoverable), deleting removes the session log and projection cache (attachments are never removed). Sessions are archived first and deleted at the delete threshold.',
         loading: 'Loading configuration…',
         unavailable: 'This plugin’s configuration cannot be read or written right now.',
         saving: 'Saving…',
@@ -84,20 +110,35 @@ window.__ModuleLoader__.load({
         reset: 'Restore defaults',
         enabled: 'Enable automatic cleanup',
         enabledHint: 'When off, nothing is archived or deleted (the timer keeps running).',
+        typesTitle: 'Session types × actions',
+        typesHint: 'Leave both switches off to never clean that type.',
+        colArchive: 'Archive',
+        colDelete: 'Delete',
+        type_task: 'Task sessions',
+        type_taskHint: 'Ordinary interactive chats (ids starting with session-).',
+        type_automation: 'Scheduled-task sessions',
+        type_automationHint: 'Sessions created by scheduled runs (dsh-automation-session-*).',
+        type_im: 'IM sessions',
+        type_imHint: 'IM channel sessions (dsh-im-session-* / im:*) and XiaoYi listen sessions (xiaoyi-listen-*).',
+        neverTouched: 'Subagent sessions and unknown id prefixes are never touched.',
         archiveAfterDays: 'Archive after (days)',
-        archiveAfterDaysHint: 'Days after a run finishes before the session is marked archived.',
+        archiveAfterDaysHint: 'Days after the last activity before a session is marked archived.',
         deleteAfterDays: 'Delete after (days)',
-        deleteAfterDaysHint: 'Days after a run finishes before archived session logs are removed.',
+        deleteAfterDaysHint:
+          'Days after the last activity before the log and projection cache are removed (archived first when that type enables archiving).',
         checkIntervalMinutes: 'Scan interval (minutes)',
         checkIntervalMinutesHint: 'How often the sweeper runs; default 60 minutes.',
         dryRun: 'Dry run',
         dryRunHint: 'Only write the log, never archive or delete — use it to verify the target set.',
         invalidRange: 'Delete days must be greater than or equal to archive days, otherwise the sweep is skipped.',
+        noAction: 'Every session type has both actions off, so the sweep does nothing.',
         summary: 'Archive {archive}d · delete {delete}d · scan every {interval}m · ',
+        summaryTypes: ' ({types})',
         summaryOn: 'enabled',
         summaryOff: 'disabled',
         days: 'd',
         minutes: 'm',
+        dash: '—',
       },
     }
 
@@ -136,11 +177,18 @@ window.__ModuleLoader__.load({
         flexDirection: 'column',
         gap: 10,
       },
+      sectionTitle: { margin: '2px 0 0', fontSize: 13, fontWeight: 500, lineHeight: '20px', color: tokens.secondary },
       row: { display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flexWrap: 'wrap' },
       rowText: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: '1 1 160px' },
       label: { fontSize: 14, lineHeight: '22px', fontWeight: 400 },
       hint: { fontSize: 12, lineHeight: '18px', color: tokens.caption },
       control: { display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' },
+      matrix: { display: 'flex', flexDirection: 'column', gap: 8 },
+      matrixHead: { display: 'flex', alignItems: 'center', gap: 12 },
+      matrixHeadLabel: { flex: '1 1 auto', fontSize: 12, lineHeight: '18px', color: tokens.caption },
+      matrixHeadCell: { flex: '0 0 56px', textAlign: 'center', fontSize: 12, lineHeight: '18px', color: tokens.caption },
+      matrixRow: { display: 'flex', alignItems: 'center', gap: 12 },
+      matrixCell: { flex: '0 0 56px', display: 'flex', justifyContent: 'center' },
       input: {
         boxSizing: 'border-box',
         height: 32,
@@ -255,9 +303,14 @@ window.__ModuleLoader__.load({
       const source = snapshot.value ?? snapshot.base ?? {}
       return {
         snapshot,
+        source,
         valueOf: (key) => {
           const raw = source?.[key]
           return raw === undefined || raw === null ? DEFAULTS[key] : raw
+        },
+        typeValueOf: (type, action) => {
+          const raw = source?.types?.[type]?.[action]
+          return raw === undefined || raw === null ? DEFAULTS.types[type][action] : raw === true
         },
       }
     }
@@ -316,8 +369,54 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 会话类型 × 动作 的开关矩阵。 */
+    function TypeMatrix({ t, disabled, typeValueOf, onToggle }) {
+      return h(
+        'div',
+        { style: styles.matrix, 'data-dsh-session-cleaner': 'types' },
+        h(
+          'div',
+          { style: styles.matrixHead },
+          h('span', { style: styles.matrixHeadLabel }, t('typesHint')),
+          h('span', { style: styles.matrixHeadCell }, t('colArchive')),
+          h('span', { style: styles.matrixHeadCell }, t('colDelete')),
+        ),
+        ...TYPES.map((type) =>
+          h(
+            'div',
+            { key: type, style: styles.matrixRow, 'data-dsh-session-cleaner': 'type-' + type },
+            h(
+              'div',
+              { style: styles.rowText },
+              h('span', { style: styles.label }, t('type_' + type)),
+              h('span', { style: styles.hint }, t('type_' + type + 'Hint')),
+            ),
+            h(
+              'div',
+              { style: styles.matrixCell },
+              h(Toggle, {
+                checked: typeValueOf(type, 'archive'),
+                disabled,
+                onChange: (next) => onToggle(type, 'archive', next),
+              }),
+            ),
+            h(
+              'div',
+              { style: styles.matrixCell },
+              h(Toggle, {
+                checked: typeValueOf(type, 'delete'),
+                disabled,
+                onChange: (next) => onToggle(type, 'delete', next),
+              }),
+            ),
+          ),
+        ),
+        h('p', { style: styles.hint }, t('neverTouched')),
+      )
+    }
+
     function SettingsBody({ scope, t, compact }) {
-      const { snapshot, valueOf } = useScopeValues(scope)
+      const { snapshot, valueOf, typeValueOf } = useScopeValues(scope)
       const [writeState, setWriteState] = React.useState(undefined)
 
       const writable = snapshot.writable === true
@@ -338,9 +437,20 @@ window.__ModuleLoader__.load({
 
       const setField = (key, value) => write([{ op: 'set', path: [key], value }])
 
+      const setTypeField = (type, action, value) =>
+        write([{ op: 'set', path: ['types', type, action], value }])
+
       const reset = () => {
         if (!scope || typeof scope.mutate !== 'function') return
-        write(Object.keys(DEFAULTS).map((key) => ({ op: 'unset', path: [key] })))
+        const ops = Object.keys(DEFAULTS)
+          .filter((key) => key !== 'types')
+          .map((key) => ({ op: 'unset', path: [key] }))
+        for (const type of TYPES) {
+          for (const action of ['archive', 'delete']) {
+            ops.push({ op: 'unset', path: ['types', type, action] })
+          }
+        }
+        write(ops)
       }
 
       if (snapshot.status === 'loading') {
@@ -353,6 +463,8 @@ window.__ModuleLoader__.load({
 
       const archiveDays = valueOf('archiveAfterDays')
       const deleteDays = valueOf('deleteAfterDays')
+      const anyAction = TYPES.some((type) => typeValueOf(type, 'archive') || typeValueOf(type, 'delete'))
+      const anyPaired = TYPES.some((type) => typeValueOf(type, 'archive') && typeValueOf(type, 'delete'))
 
       return h(
         'div',
@@ -371,6 +483,12 @@ window.__ModuleLoader__.load({
               onChange: (next) => setField('enabled', next),
             }),
           }),
+          h('h3', { style: styles.sectionTitle }, t('typesTitle')),
+          h(TypeMatrix, { t, disabled, typeValueOf, onToggle: setTypeField }),
+        ),
+        h(
+          'div',
+          { style: styles.card },
           h(Field, {
             t,
             label: t('archiveAfterDays'),
@@ -418,25 +536,30 @@ window.__ModuleLoader__.load({
             }),
           }),
         ),
-        deleteDays < archiveDays ? h('p', { style: styles.warning }, t('invalidRange')) : null,
+        deleteDays < archiveDays && anyPaired ? h('p', { style: styles.warning }, t('invalidRange')) : null,
+        anyAction ? null : h('p', { style: styles.warning }, t('noAction')),
         writable ? null : h('p', { style: styles.hint }, t('unavailable')),
         writeState ? h('p', { style: styles.status(writeState.kind) }, writeState.text) : null,
-        h(
-          'button',
-          { type: 'button', style: styles.resetButton, onClick: reset, disabled },
-          t('reset'),
-        ),
+        h('button', { type: 'button', style: styles.resetButton, onClick: reset, disabled }, t('reset')),
       )
     }
 
-    function summarize({ t, valueOf }) {
+    function summarize({ t, valueOf, typeValueOf }) {
       const on = valueOf('enabled') !== false
+      const marks = TYPES.map((type) => {
+        const archive = typeValueOf(type, 'archive')
+        const remove = typeValueOf(type, 'delete')
+        const flag = archive && remove ? 'A+D' : archive ? 'A' : remove ? 'D' : t('dash')
+        return t('type_' + type) + ':' + flag
+      }).join(' · ')
       return (
         t('summary', {
           archive: String(valueOf('archiveAfterDays')),
           delete: String(valueOf('deleteAfterDays')),
           interval: String(valueOf('checkIntervalMinutes')),
-        }) + (on ? t('summaryOn') : t('summaryOff'))
+        }) +
+        (on ? t('summaryOn') : t('summaryOff')) +
+        t('summaryTypes', { types: marks })
       )
     }
 
@@ -444,7 +567,7 @@ window.__ModuleLoader__.load({
     function SettingsSection({ scope, t }) {
       return h(
         'div',
-        { style: styles.page, 'data-dsh-automation-session-cleaner': 'section' },
+        { style: styles.page, 'data-dsh-session-cleaner': 'section' },
         h('h2', { style: styles.title }, t('title')),
         h(SettingsBody, { scope, t }),
       )
@@ -452,8 +575,8 @@ window.__ModuleLoader__.load({
 
     /** summary 视图只给一行文字；hook 必须在同一组件里无条件调用。 */
     function SummaryLine({ scope, t }) {
-      const { valueOf } = useScopeValues(scope)
-      return h('span', null, summarize({ t, valueOf }))
+      const { valueOf, typeValueOf } = useScopeValues(scope)
+      return h('span', null, summarize({ t, valueOf, typeValueOf }))
     }
 
     /** 插件页：包级配置块（view='summary' 给一行说明，view='page' 给表单）。 */
@@ -467,7 +590,7 @@ window.__ModuleLoader__.load({
       if (view === 'summary') return h(SummaryLine, { scope, t })
       return h(
         'div',
-        { style: styles.page, 'data-dsh-automation-session-cleaner': 'row' },
+        { style: styles.page, 'data-dsh-session-cleaner': 'row' },
         h(SettingsBody, { scope, t, compact: true }),
       )
     }
@@ -476,10 +599,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'configForms'],
 
       apply(ctx) {
-        ctx.effect(
-          () => ctx.locale.register(NS, DICTIONARIES),
-          'dsh-automation-session-cleaner: dictionaries',
-        )
+        ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-session-cleaner: dictionaries')
 
         const t = ctx.locale.bind(NS)
 
@@ -488,12 +608,12 @@ window.__ModuleLoader__.load({
           scope = ctx.configForms.get(ENTRY_ID)
         } catch (error) {
           scope = undefined
-          console.warn('[dsh-automation-session-cleaner] config form unavailable', error)
+          console.warn('[dsh-session-cleaner] config form unavailable', error)
         }
 
         if (scope === undefined) {
           console.warn(
-            '[dsh-automation-session-cleaner] settings form not exposed: check that index.js declares .volatile() fields and the entry id matches the package name',
+            '[dsh-session-cleaner] settings form not exposed: check that index.js declares .volatile() fields and the entry id matches the package name',
           )
         }
 

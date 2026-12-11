@@ -1,10 +1,20 @@
-# 一次安装即挂载 Host 侧自动清理服务；配置可在设置面板修改（字段均 volatile）。
+# 一次安装即挂载 Host 侧会话清理服务；配置可在设置面板修改（字段均 volatile）。
 - insert:
-    - id: dsh-automation-session-cleaner
-      name: 'dsh-automation-session-cleaner'
+    - id: dsh-session-cleaner
+      name: 'dsh-session-cleaner'
       config:
         enabled: true
         archiveAfterDays: 3
         deleteAfterDays: 15
         checkIntervalMinutes: 60
         dryRun: false
+        types:
+          task:
+            archive: false
+            delete: true
+          automation:
+            archive: true
+            delete: true
+          im:
+            archive: true
+            delete: true

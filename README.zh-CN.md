@@ -1,64 +1,104 @@
-# 定时任务会话自动清理（dsh-automation-session-cleaner） v0.2.0
+# 会话清理（dsh-session-cleaner） v0.3.0
 
-只处理定时任务生成的会话，即 ID 以 `dsh-automation-session-` 开头的会话；不会碰普通 `session-*`、`dsh-im-session-*` 或其它会话。
+按**会话类型**分别决定动作（归档 / 删除），不再只清理定时任务会话。
+旧名 `dsh-automation-session-cleaner` v0.2.0 已由本插件取代。
 
-## 功能
+## 会话类型与默认策略
 
-- 按运行结束时间计算年龄（`finishedAt` / `startedAt`；无运行记录时回退到会话日志目录的 mtime）。
-- 到达「归档天数」：通过 DSH 的 `workspaceRegistry` 把会话标记为归档（会话仍在，侧边栏归档区可见）。
-- 到达「删除天数」：仅删除**已归档**的目标会话的日志目录与投影缓存，并从工作区分组/归档集合清理；附件为共享内容寻址文件，不删除。
-- 内置安全护栏：跳过当前仍驻留（正在运行/打开）的会话、跳过正在运行的定时任务 session、跳过会话目录不在 persistence root 下的异常路径。
+| 类型 | 判定规则 | 默认「归档」 | 默认「删除」 |
+| --- | --- | --- | --- |
+| 任务会话 `task` | ID 以 `session-` 开头，且不是子智能体 | 否 | **是** |
+| 定时任务会话 `automation` | ID 以 `dsh-automation-session-` 开头 | 是 | 是 |
+| IM 会话 `im` | ID 以 `dsh-im-session-` / `im:` / `xiaoyi-listen-` 开头 | 是 | 是 |
+
+- 永不触碰：子智能体会话（存储头 `origin: "subagent"` 或带 `parentSession`）以及无法归类的 ID。
+- 两个开关都关掉的类型 = 该类会话完全不动。
+- 默认即「定时任务与 IM 都归档+删除；任务会话只删除不归档」，也就是任务会话到点直接删、不经过归档区。
+
+## 动作语义
+
+- **归档**：通过 DSH 的 `workspaceRegistry` 把会话标记为归档（数据仍在，侧边栏归档区可见、可恢复）。
+- **删除**：删除该会话的日志目录与投影缓存（`storages/session_projcache/sessions/<id>.json`），并从工作区分组 / 归档集合清理。
+  附件是共享的内容寻址文件，**永不删除**。
+- 若某类型同时勾了归档与删除：先到「归档天数」标记归档，再到「删除天数」才真正删除，
+  删除前会校验会话确实已归档（避免把还能找回的会话直接删掉）。
+- 若某类型只勾了删除（例如默认的任务会话）：到「删除天数」直接删除，不需要先归档。
+
+## 内置安全护栏
+
+- 跳过当前仍驻留（正在运行 / 已打开）的会话（`sessions.get(id) !== undefined`）。
+- 跳过仍在运行的定时任务会话（`dsh_automation.json` 里 `status` 非终态且无 `finishedAt`）。
+- 跳过无法解析时间戳的会话。
+- 删除前校验会话目录确实位于 `<DSH_HOME>/sessions` 之下，且目录名与会话 ID 完全一致。
+- `dryRun` 打开时只写日志，不归档也不删除。
 
 ## 设置面板
 
-v0.2.0 起插件带浏览器半（`exports["./client"]` + `dsh.client = { platform: "web" }`），
-在 **设置 → 定时任务会话清理**（或直接在设置里搜 `dsh-automation-session-cleaner`）
-即可看到「启用自动清理 / 归档天数 / 删除天数 / 扫描间隔（分钟）/ 演练模式」以及「恢复默认值」，
-改动即时生效（`Config` 五个字段都标了 `.volatile()`，不写盘重启也不丢）。
+在 **设置 → 会话清理**（`settings.section`，插件名 `dsh-session-cleaner`）可以看到：
 
-摘要行会显示当前策略，例如「归档 3 天 · 删除 15 天 · 每 60 分钟扫描 · 已启用」。
-若 `删除天数 < 归档天数`，面板直接给出警告且清理会被跳过。
+- 启用自动清理（总开关）
+- **会话类型 × 动作** 矩阵（任务 / 定时任务 / IM，各两列：归档、删除）
+- 归档天数、删除天数、扫描间隔（分钟）、演练模式
+- 恢复默认值
 
-> 只有宿主半（v0.1.x）时设置面板里不会出现本节内容——必须装到 v0.2.0 并重启 DSH，
-> 因为客户端包由宿主在启动时按 `dsh.client` 声明发现并下发。
+改动即时生效（`Config` 的叶子字段全部标了 `.volatile()`，无需重启、不写盘也不丢）。
+摘要行形如：`归档 3 天 · 删除 15 天 · 每 60 分钟扫描 · 已启用（任务会话:D · 定时任务会话:A+D · IM 会话:A+D）`。
 
-## 配置（设置面板，可实时生效）
+同一份表单也挂在插件页的包级配置（`plugins.bundle.config`）与行详情（`plugins.row.config`）上。
+
+## 配置字段
 
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| `enabled` | `true` | 是否启用自动清理 |
-| `archiveAfterDays` | `3` | 运行结束后多少天归档（1–3650） |
-| `deleteAfterDays` | `15` | 运行结束后多少天删除（1–3650，须 ≥ `archiveAfterDays`） |
+| `enabled` | `true` | 总开关；关闭后只保留定时器，不动任何会话 |
+| `types.task.archive` | `false` | 任务会话是否归档 |
+| `types.task.delete` | `true` | 任务会话是否删除 |
+| `types.automation.archive` | `true` | 定时任务会话是否归档 |
+| `types.automation.delete` | `true` | 定时任务会话是否删除 |
+| `types.im.archive` | `true` | IM 会话是否归档 |
+| `types.im.delete` | `true` | IM 会话是否删除 |
+| `archiveAfterDays` | `3` | 最后活动后多少天归档（1–3650） |
+| `deleteAfterDays` | `15` | 最后活动后多少天删除（1–3650）；存在「归档+删除」类型时须 ≥ `archiveAfterDays` |
 | `checkIntervalMinutes` | `60` | 扫描间隔（分钟，1–1440） |
 | `dryRun` | `false` | 只写日志、不实际归档/删除 |
 
-## 安装
+「最后活动时间」取值顺序：定时任务运行记录的 `finishedAt` → `startedAt` → 会话目录内最新的 mtime → 存储头的 `createdAt`。
 
-在能写 DSH profile 的宿主机上执行（当前沙箱 `/data/dsh` 为只读，不能直接安装）。
-真实 profile 的 `package.json` 依赖写的是 `github:liuxiaomutou/dsh-automation-session-cleaner`，
-所以升级到 v0.2.0 最省事的做法是：
+## 安装 / 升级
+
+真实的 Gitea 仓库：`https://git.jianxiao.net:8043/liuxiaomu/dsh-session-cleaner.git`（GitHub 镜像 `liuxiaomutou/dsh-session-cleaner`）。
 
 ```bash
-# 若 profile 里是 github: 依赖，直接更新并重启
-pnpm --dir /path/to/dsh-home/profiles/web update dsh-automation-session-cleaner
-dsh restart   # 或重启桌面端
+# 全新安装（github: 依赖）
+dsh plugin --profile web add 'dsh-session-cleaner@github:liuxiaomutou/dsh-session-cleaner'
 
 # 从本地目录安装
-dsh plugin --profile web add link:/path/to/dsh-automation-session-cleaner
-# 或打包后安装 tgz
-dsh plugin --profile web add /path/to/dsh-automation-session-cleaner-0.1.0.tgz
+dsh plugin --profile web add link:/path/to/dsh-session-cleaner
+
+# 装完重启 DSH（桌面端重启或 dsh restart）
 ```
 
-安装后重启 DSH；在设置面板搜索 `dsh-automation-session-cleaner` 调整天数与开关。
+> 从旧插件 `dsh-automation-session-cleaner` 迁移：先在插件页卸载旧插件（否则两个包会同时挂载、重复清理），
+> 再安装本插件。旧名的日志 `/data/dsh/dsh-automation-session-cleaner.log` 不会被继续写入，
+> 新日志见下一节。
 
 ## 日志
 
-日志写到候选路径中第一个可写者：`$DSH_PROFILE_DIR/dsh-automation-session-cleaner.log` → `$DSH_HOME/dsh-automation-session-cleaner.log` → `/tmp/dsh-automation-session-cleaner.log`。
+写入候选路径中第一个可写者：
+
+1. `$DSH_PROFILE_DIR/dsh-session-cleaner.log`
+2. `$DSH_HOME/dsh-session-cleaner.log`
+3. `/tmp/dsh-session-cleaner.log`
+
+每轮扫描开始写 `[sweep] config types=task:-D,automation:AD,im:AD archiveDays=3 deleteDays=15`，
+结束写 `[sweep] done archived=… purged=… skipped=… deleted(task=…,automation=…,im=…)`。
+单条动作形如 `[archive] <id> type=automation age=4.2d`、`[delete] <id> type=task bytes=…`、
+`[skip] type disabled task <id>`。
 
 ## 卸载
 
 ```bash
-dsh plugin --profile web remove dsh-automation-session-cleaner
+dsh plugin --profile web remove dsh-session-cleaner
 ```
 
-卸载插件不会恢复已删除的会话数据；请先在设置里把 `dryRun` 设为 `true` 观察日志，确认目标符合预期再关闭。
+卸载插件不会恢复已删除的会话数据；建议先开 `dryRun` 观察一轮日志，确认目标范围再关闭。

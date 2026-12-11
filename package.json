@@ -1,7 +1,7 @@
 {
-  "name": "dsh-automation-session-cleaner",
-  "version": "0.2.0",
-  "description": "自动归档/删除定时任务生成的会话（仅 dsh-automation-session-* 前缀），天数与开关可在设置面板修改。Auto-archive and purge scheduled-task sessions only, configurable from the settings panel.",
+  "name": "dsh-session-cleaner",
+  "version": "0.3.0",
+  "description": "按会话类型（任务/定时/IM）自动归档或删除会话，天数、类型与动作均可在设置面板修改。Per-type session cleanup with configurable archive/delete actions.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -13,8 +13,8 @@
     "dsh",
     "dsh-plugin",
     "cordis",
-    "automation",
-    "session-cleanup"
+    "session-cleanup",
+    "automation"
   ],
   "dsh": {
     "bundle": {

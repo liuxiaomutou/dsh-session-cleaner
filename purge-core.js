@@ -1,5 +1,5 @@
 /**
- * Destructive filesystem helpers for dsh-automation-session-cleaner.
+ * Destructive filesystem helpers for dsh-session-cleaner.
  * Adapted from dsh-del-chat (MIT, SLZ2025): only a single stored session slot
  * under the persistence root may be removed; shared attachments are never touched.
  */
