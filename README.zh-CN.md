@@ -1,4 +1,4 @@
-# 会话清理（dsh-session-cleaner） v0.3.3
+# 会话清理（dsh-session-cleaner） v0.3.4
 
 按**会话类型**分别决定动作（归档 / 删除），不再只清理定时任务会话。
 旧名 `dsh-automation-session-cleaner` v0.2.0 已由本插件取代。
@@ -60,6 +60,7 @@
   2. 已收藏（置顶）的会话永远不归档、也永不删除 —— 收藏即等于永久保留。
   3. 子智能体会话与未知前缀的会话永不被清理；仍在运行或已打开的会话本轮跳过。
 - 恢复默认值
+- **清理日志**面板：显示最近 200 行清理日志（每 10 秒自动刷新），并在上方给出扫描器运行状态（运行中/未启动）、上次扫描时间、下次扫描时间与日志文件路径；提供「刷新」与「立即扫描」按钮（立即扫描会先弹确认框，再按当前配置执行一轮清理并刷新日志）。
 
 改动即时生效（`Config` 的叶子字段全部标了 `.volatile()`，无需重启、不写盘也不丢）。
 摘要行形如：`归档 7 天 · 删除 30 天 · 每 1440 分钟扫描 · 已启用（任务会话:D · 定时会话:A+D · 频道会话:A+D）`。
@@ -118,6 +119,14 @@ pnpm --dir <DSH_HOME>/profiles/web update dsh-session-cleaner
 1. `$DSH_PROFILE_DIR/dsh-session-cleaner.log`
 2. `$DSH_HOME/dsh-session-cleaner.log`
 3. `/tmp/dsh-session-cleaner.log`
+
+在设置页的「清理日志」面板里可以直接看到同一份日志（自动刷新），无需登录主机看文件。
+面板读取的是宿主注册在已鉴权 API 通道上的路由：
+
+- `GET /api/dsh-session-cleaner/logs?limit=200` —— 返回 `{ file, exists, size, mtime, lines, runtime }`
+- `POST /api/dsh-session-cleaner/run` —— 立即执行一轮清理（已有一轮在跑时返回 409）
+
+（DSH 的 Connection 层会在请求到达插件之前完成鉴权，浏览器侧用同源相对路径 `api/dsh-session-cleaner/logs` 调用。）
 
 每轮扫描开始写 `[sweep] config types=task:-D,automation:AD,im:AD archiveDays=7 deleteDays=30`，
 结束写 `[sweep] done archived=… purged=… skipped=… deleted(task=…,automation=…,im=…)`。

@@ -29,6 +29,11 @@ window.__ModuleLoader__.load({
     // cordis.patch.yml 里 insert 的行 id（plugins.row.config 的 key = `<包名>#<行 id>`）。
     const ROW_ID = 'dsh-session-cleaner'
 
+    // 宿主日志路由（同源相对路径，由 DSH Connection 层鉴权）。
+    const LOG_ENDPOINT = 'api/dsh-session-cleaner/logs'
+    const RUN_ENDPOINT = 'api/dsh-session-cleaner/run'
+    const LOG_REFRESH_MS = 10000
+
     // 三个可清理的会话类型，顺序即界面顺序。
     const TYPES = ['task', 'automation', 'im']
 
@@ -101,6 +106,20 @@ window.__ModuleLoader__.load({
         days: '天',
         minutes: '分钟',
         dash: '—',
+        logTitle: '清理日志',
+        logHint: '显示最近的清理日志（每 10 秒自动刷新），用来确认清理服务是否正常运行。',
+        logRefresh: '刷新',
+        logRunNow: '立即扫描',
+        logRunning: '扫描中…',
+        logConfirmRun: '立即执行一次清理扫描？将按当前配置归档或删除会话。',
+        logStatus: '扫描器{armed} · 上次扫描：{last} · 下次扫描：{next}',
+        logArmed: '运行中',
+        logStopped: '未启动',
+        logNever: '暂无',
+        logLoading: '正在读取日志…',
+        logEmpty: '还没有日志。插件启动 60 秒后会进行首次扫描。',
+        logFailed: '读取日志失败',
+        logFile: '日志文件：{file}',
       },
       en: {
         nav: 'Session cleanup',
@@ -147,6 +166,20 @@ window.__ModuleLoader__.load({
         days: 'd',
         minutes: 'm',
         dash: '—',
+        logTitle: 'Cleanup log',
+        logHint: 'Recent cleanup log lines (auto-refreshed every 10 seconds) to confirm the sweeper is working.',
+        logRefresh: 'Refresh',
+        logRunNow: 'Scan now',
+        logRunning: 'Scanning…',
+        logConfirmRun: 'Run a cleanup sweep now? It will archive or delete sessions according to the current settings.',
+        logStatus: 'Sweeper {armed} · last scan: {last} · next scan: {next}',
+        logArmed: 'running',
+        logStopped: 'stopped',
+        logNever: 'none',
+        logLoading: 'Reading log…',
+        logEmpty: 'No log yet. The first scan runs 60 seconds after the plugin starts.',
+        logFailed: 'Failed to read the log',
+        logFile: 'Log file: {file}',
       },
     }
 
@@ -230,6 +263,35 @@ window.__ModuleLoader__.load({
       }),
       resetButton: { alignSelf: 'flex-start', marginTop: 2, height: 30, padding: '0 12px' },
       warning: { fontSize: 12, lineHeight: '18px', color: tokens.error },
+      logHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+      logActions: { display: 'flex', alignItems: 'center', gap: 8 },
+      smallButton: { height: 28, padding: '0 10px', fontSize: 12 },
+      logBox: {
+        maxHeight: 260,
+        overflow: 'auto',
+        borderRadius: tokens.radiusMd,
+        border: '0.5px solid ' + tokens.border,
+        padding: '8px 10px',
+        background: 'transparent',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: 11,
+        lineHeight: '16px',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-all',
+      },
+      logLine: (kind) => ({
+        color:
+          kind === 'error'
+            ? tokens.error
+            : kind === 'ok'
+              ? tokens.success
+              : kind === 'info'
+                ? tokens.text
+                : tokens.caption,
+      }),
     }
 
     function switchStyle(on, disabled) {
@@ -565,6 +627,7 @@ window.__ModuleLoader__.load({
         writable ? null : h('p', { style: styles.hint }, t('unavailable')),
         writeState ? h('p', { style: styles.status(writeState.kind) }, writeState.text) : null,
         h('button', { type: 'button', style: styles.resetButton, onClick: reset, disabled }, t('reset')),
+        h(LogPanel, { t }),
       )
     }
 
@@ -584,6 +647,155 @@ window.__ModuleLoader__.load({
         }) +
         (on ? t('summaryOn') : t('summaryOff')) +
         t('summaryTypes', { types: marks })
+      )
+    }
+
+    function formatClock(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return ''
+      try {
+        return new Date(value).toLocaleString()
+      } catch {
+        try {
+          return new Date(value).toISOString()
+        } catch {
+          return ''
+        }
+      }
+    }
+
+    function logLineKind(line) {
+      if (typeof line !== 'string') return 'muted'
+      if (line.includes('[delete]')) return 'error'
+      if (line.includes('[archive]')) return 'ok'
+      if (line.includes('[sweep] done')) return 'ok'
+      if (line.includes('[sweep]')) return 'info'
+      if (line.includes('[start]') || line.includes('[stop]')) return 'info'
+      return 'muted'
+    }
+
+    /** 清理日志面板：读取宿主日志 + 手动触发一次扫描 + 自动刷新。 */
+    function LogPanel({ t }) {
+      const [log, setLog] = React.useState({ state: 'loading', data: null, error: null })
+      const [running, setRunning] = React.useState(false)
+      const aliveRef = React.useRef(true)
+
+      function refresh() {
+        return fetch(LOG_ENDPOINT + '?limit=200', {
+          headers: { accept: 'application/json' },
+          cache: 'no-store',
+        })
+          .then((response) => {
+            if (!response.ok) throw new Error('HTTP ' + response.status)
+            return response.json()
+          })
+          .then((data) => {
+            if (aliveRef.current) setLog({ state: 'ready', data, error: null })
+            return data
+          })
+          .catch((error) => {
+            if (aliveRef.current) {
+              setLog((prev) => ({
+                state: prev && prev.data ? 'ready' : 'failed',
+                data: prev ? prev.data : null,
+                error: String((error && error.message) || error),
+              }))
+            }
+            return null
+          })
+      }
+
+      React.useEffect(() => {
+        aliveRef.current = true
+        refresh()
+        const timer = setInterval(refresh, LOG_REFRESH_MS)
+        return () => {
+          aliveRef.current = false
+          clearInterval(timer)
+        }
+      }, [])
+
+      function runNow() {
+        if (running) return
+        let proceed = true
+        try {
+          if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+            proceed = window.confirm(t('logConfirmRun'))
+          }
+        } catch {
+          proceed = true
+        }
+        if (!proceed) return
+        setRunning(true)
+        fetch(RUN_ENDPOINT, { method: 'POST', headers: { accept: 'application/json' } })
+          .then((response) => response.json().catch(() => ({ ok: response.ok })))
+          .then(() => refresh())
+          .catch((error) => {
+            if (aliveRef.current) {
+              setLog((prev) => ({
+                ...(prev || { state: 'failed', data: null }),
+                error: String((error && error.message) || error),
+              }))
+            }
+          })
+          .then(() => {
+            if (aliveRef.current) setRunning(false)
+          })
+      }
+
+      const data = log && log.data
+      const runtime = data && data.runtime
+      const lines = data && Array.isArray(data.lines) ? data.lines : []
+      const ordered = lines.slice().reverse()
+
+      return h(
+        'div',
+        { style: styles.card, 'data-dsh-session-cleaner': 'logs' },
+        h(
+          'div',
+          { style: styles.logHeader },
+          h('h3', { style: styles.sectionTitle }, t('logTitle')),
+          h(
+            'div',
+            { style: styles.logActions },
+            h(
+              'button',
+              { type: 'button', style: styles.smallButton, onClick: () => refresh(), disabled: running },
+              t('logRefresh'),
+            ),
+            h(
+              'button',
+              { type: 'button', style: styles.smallButton, onClick: runNow, disabled: running },
+              running ? t('logRunning') : t('logRunNow'),
+            ),
+          ),
+        ),
+        h('p', { style: styles.hint }, t('logHint')),
+        runtime
+          ? h(
+              'p',
+              { style: styles.hint, 'data-dsh-session-cleaner': 'log-status' },
+              t('logStatus', {
+                armed: runtime.armed ? t('logArmed') : t('logStopped'),
+                last: runtime.lastSweepAt ? formatClock(runtime.lastSweepAt) : t('logNever'),
+                next: runtime.nextSweepAt ? formatClock(runtime.nextSweepAt) : t('logNever'),
+              }),
+            )
+          : null,
+        data && data.file
+          ? h('p', { style: styles.hint, 'data-dsh-session-cleaner': 'log-file' }, t('logFile', { file: data.file }))
+          : null,
+        log && log.error ? h('p', { style: styles.warning }, t('logFailed') + ': ' + log.error) : null,
+        log && log.state === 'loading'
+          ? h('p', { style: styles.hint }, t('logLoading'))
+          : ordered.length === 0
+            ? h('p', { style: styles.hint }, t('logEmpty'))
+            : h(
+                'div',
+                { style: styles.logBox, 'data-dsh-session-cleaner': 'log-lines' },
+                ordered.map((line, index) =>
+                  h('div', { key: String(ordered.length - index), style: styles.logLine(logLineKind(line)) }, line),
+                ),
+              ),
       )
     }
 

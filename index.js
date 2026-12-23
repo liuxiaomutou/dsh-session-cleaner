@@ -15,7 +15,16 @@
  * (those run in a read-only sandbox and cannot use host APIs).
  */
 import z from '@deepseek-ai/schemastery'
-import { appendFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  statSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import {
@@ -65,16 +74,186 @@ const LOG_CANDIDATES = [
   join(tmpdir(), 'dsh-session-cleaner.log'),
 ].filter(Boolean)
 
+let writtenLogFile = null
+
 function logLine(line) {
   const text = new Date().toISOString() + ' ' + line + '\n'
   for (const target of LOG_CANDIDATES) {
     try {
       appendFileSync(target, text)
+      writtenLogFile = target
       return
     } catch {
       // Logging must never break cleanup.
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Log route (surfaced in the settings UI so the user can see the sweeper work)
+// ---------------------------------------------------------------------------
+
+const LOG_TAIL_MAX = 500
+const LOG_TAIL_BYTES = 256 * 1024
+const LOG_ROUTE = '/api/dsh-session-cleaner/logs'
+const RUN_ROUTE = '/api/dsh-session-cleaner/run'
+const JSON_HEADERS = Object.freeze({
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+})
+
+/** In-process sweeper state, reported alongside the log tail. */
+const runtime = {
+  armed: false,
+  startedAt: null,
+  nextSweepAt: null,
+  lastSweepAt: null,
+  sweeping: false,
+  lastError: null,
+}
+
+function activeLogFile() {
+  if (writtenLogFile) return writtenLogFile
+  for (const target of LOG_CANDIDATES) {
+    try {
+      if (existsSync(target)) return target
+    } catch {
+      // Keep probing the remaining candidates.
+    }
+  }
+  return LOG_CANDIDATES[0] ?? null
+}
+
+/** Last `limit` lines of the active log (tail-read, capped at 256 KiB). */
+function readLogTail(limit) {
+  const count = Number.isFinite(limit) && limit > 0 ? Math.min(LOG_TAIL_MAX, Math.trunc(limit)) : 200
+  const file = activeLogFile()
+  if (!file) return { file: null, exists: false, size: 0, mtime: null, lines: [] }
+  let stat
+  try {
+    stat = statSync(file)
+  } catch {
+    return { file, exists: false, size: 0, mtime: null, lines: [] }
+  }
+  const size = stat.size
+  const start = Math.max(0, size - LOG_TAIL_BYTES)
+  const length = size - start
+  if (length <= 0) return { file, exists: true, size, mtime: stat.mtimeMs, lines: [] }
+  let text = ''
+  let fd
+  try {
+    fd = openSync(file, 'r')
+    const buffer = Buffer.alloc(length)
+    const read = readSync(fd, buffer, 0, length, start)
+    text = buffer.subarray(0, read).toString('utf8')
+  } catch {
+    return { file, exists: true, size, mtime: stat.mtimeMs, lines: [] }
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd)
+      } catch {
+        // Nothing left to do with a failed close.
+      }
+    }
+  }
+  if (start > 0) {
+    const newline = text.indexOf('\n')
+    text = newline === -1 ? '' : text.slice(newline + 1)
+  }
+  const lines = text.split('\n')
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return { file, exists: true, size, mtime: stat.mtimeMs, lines: lines.slice(-count) }
+}
+
+function jsonResponse(status, body) {
+  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS })
+}
+
+function logSnapshot(limit) {
+  const tail = readLogTail(limit)
+  return {
+    ok: true,
+    now: Date.now(),
+    file: tail.file,
+    exists: tail.exists,
+    size: tail.size,
+    mtime: tail.mtime,
+    lines: tail.lines,
+    runtime: {
+      armed: runtime.armed,
+      startedAt: runtime.startedAt,
+      nextSweepAt: runtime.nextSweepAt,
+      lastSweepAt: runtime.lastSweepAt,
+      sweeping: runtime.sweeping,
+      lastError: runtime.lastError,
+    },
+  }
+}
+
+async function runTrackedSweep(ctx, config) {
+  if (runtime.sweeping) return false
+  runtime.sweeping = true
+  try {
+    await cleanupOnce(ctx, config)
+    runtime.lastError = null
+    return true
+  } catch (error) {
+    runtime.lastError = String(error?.stack ?? error)
+    logLine('[sweep] unexpected error: ' + runtime.lastError)
+    return false
+  } finally {
+    runtime.sweeping = false
+    runtime.lastSweepAt = Date.now()
+  }
+}
+
+/**
+ * Expose the cleanup log and a manual "scan now" trigger on DSH's
+ * authenticated `/api` channel. `connection` is optional: a host without the
+ * channel (or old DSH) simply never registers the routes.
+ */
+function registerLogRoutes(ctx, config) {
+  if (ctx === null || typeof ctx !== 'object' || typeof ctx.inject !== 'function') return
+  ctx.inject(['connection'], (scope) => {
+    const fetch = scope.get?.('connection')?.fetch
+    if (typeof fetch?.register !== 'function') return
+    const register = fetch.register.bind(fetch)
+    scope.effect(
+      () =>
+        register({
+          path: LOG_ROUTE,
+          methods: ['GET'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            let limit = 200
+            try {
+              const url = new URL(request.url, 'http://localhost')
+              const raw = Number(url.searchParams.get('limit') ?? '')
+              if (Number.isFinite(raw) && raw > 0) limit = raw
+            } catch {
+              // Fall back to the default line count.
+            }
+            return jsonResponse(200, logSnapshot(limit))
+          },
+        }),
+      'dsh-session-cleaner: log route',
+    )
+    scope.effect(
+      () =>
+        register({
+          path: RUN_ROUTE,
+          methods: ['POST'],
+          requestBody: 'buffered',
+          fetch: async () => {
+            if (runtime.sweeping) return jsonResponse(409, { ok: false, error: 'sweep already running' })
+            const ran = await runTrackedSweep(ctx, config)
+            return jsonResponse(200, { ...logSnapshot(200), ran })
+          },
+        }),
+      'dsh-session-cleaner: run route',
+    )
+  })
 }
 
 /** Config fields are schemastery getters; accept plain values too. */
@@ -501,20 +680,22 @@ export async function cleanupOnce(ctx, config) {
 }
 
 export function apply(ctx, config) {
+  runtime.armed = true
+  runtime.startedAt = Date.now()
+  runtime.lastError = null
+  registerLogRoutes(ctx, config)
   ctx.effect(async () => {
     let stopped = false
     let timer = null
     const schedule = (delayMs) => {
       if (stopped) return
       if (timer) clearTimeout(timer)
+      runtime.nextSweepAt = Date.now() + delayMs
       timer = setTimeout(async () => {
         if (stopped) return
+        runtime.nextSweepAt = null
         const minutes = intCfg(config, 'checkIntervalMinutes', 1440, 1, 1440)
-        try {
-          await cleanupOnce(ctx, config)
-        } catch (error) {
-          logLine('[sweep] unexpected error: ' + (error?.stack ?? String(error)))
-        }
+        await runTrackedSweep(ctx, config)
         schedule(minutes * 60 * 1000)
       }, delayMs)
       timer.unref?.()
@@ -523,6 +704,8 @@ export function apply(ctx, config) {
     schedule(60 * 1000)
     return () => {
       stopped = true
+      runtime.armed = false
+      runtime.nextSweepAt = null
       if (timer) clearTimeout(timer)
       logLine('[stop] dsh-session-cleaner stopped')
     }
