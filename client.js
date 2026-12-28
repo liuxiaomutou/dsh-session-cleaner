@@ -99,6 +99,7 @@ window.__ModuleLoader__.load({
         rule2: '已收藏（置顶）的会话永远不归档、也永不删除 —— 收藏即等于永久保留。',
         rule3: '子智能体会话与未知前缀的会话永不被清理；仍在运行或已打开的会话本轮跳过。',
         deleteOnlyArchived: '删除只从归档区删除：只有已被归档、且没有被收藏的会话才会被删；从未归档的会话（包括没勾归档的类型）即使到了删除天数也不会被清理。',
+        typeDeleteOnly: '只勾「删除」未勾「归档」：未归档的这类会话永远不会被清理（删除只作用于已归档会话）。',
         summary: '归档 {archive} 天 · 删除 {delete} 天 · 每 {interval} 分钟扫描 · ',
         summaryTypes: '（{types}）',
         summaryOn: '已启用',
@@ -159,6 +160,7 @@ window.__ModuleLoader__.load({
         rule2: 'Favorited (pinned) sessions are never archived and never deleted — a favorite is kept forever.',
         rule3: 'Subagent sessions and unknown id prefixes are never touched; sessions still running or open are skipped this round.',
         deleteOnlyArchived: 'Delete only removes from the archive: only archived sessions that are not favorited are removed; sessions that were never archived (including types without archiving) stay untouched even past the delete threshold.',
+        typeDeleteOnly: 'Delete is on but archive is off: unarchived sessions of this type will never be cleaned (delete only applies to archived sessions).',
         summary: 'Archive {archive}d · delete {delete}d · scan every {interval}m · ',
         summaryTypes: ' ({types})',
         summaryOn: 'enabled',
@@ -473,6 +475,13 @@ window.__ModuleLoader__.load({
               { style: styles.rowText },
               h('span', { style: styles.label }, t('type_' + type)),
               h('span', { style: styles.hint }, t('type_' + type + 'Hint')),
+              typeValueOf(type, 'delete') && !typeValueOf(type, 'archive')
+                ? h(
+                    'span',
+                    { style: styles.warning, 'data-dsh-session-cleaner': 'type-' + type + '-noop' },
+                    t('typeDeleteOnly'),
+                  )
+                : null,
             ),
             h(
               'div',

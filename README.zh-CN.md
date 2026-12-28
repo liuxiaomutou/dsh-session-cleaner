@@ -1,4 +1,4 @@
-# 会话清理（dsh-session-cleaner） v0.3.4
+# 会话清理（dsh-session-cleaner） v0.3.5
 
 按**会话类型**分别决定动作（归档 / 删除），不再只清理定时任务会话。
 旧名 `dsh-automation-session-cleaner` v0.2.0 已由本插件取代。
@@ -11,9 +11,11 @@
 | 定时会话 `automation` | ID 以 `dsh-automation-session-` 开头 | 是 | 是 |
 | 频道会话 `im` | ID 以 `dsh-im-session-` / `im:` / `xiaoyi-listen-` 开头 | 是 | 是 |
 
-- 永不触碰：子智能体会话（存储头 `origin: "subagent"` 或带 `parentSession`）以及无法归类的 ID。
+- 永不触碰：子智能体会话（存储头 `origin: "subagent"` 或 `delegationDepth > 0`）以及无法归类的 ID。
+  种子/衍生会话（`isSeeded: true` + `parentSession`）属于普通任务会话，不会被误判成子智能体。
 - **收藏（置顶）的会话永不清理**：既不自动归档、也不删除，与开关无关（见下文「永久规则」）。
 - 两个开关都关掉的类型 = 该类会话完全不动。
+- 只勾「删除」未勾「归档」的类型：界面上会给出提醒——未归档的这类会话永远不会被清理（删除只作用于已归档会话）。
 - **未被归档的会话永远不会被删除。** 删除只从归档区里删：只有已经在归档区（自动归档或你手动归档）的会话才会被删；
   从未归档的会话即使到了删除天数也一律不动。所以「任务会话只勾删除」意味着它们不会被自动删除，
   除非你先手动归档、或把任务会话的「归档」也勾上（7 天进归档、30 天删除）。
@@ -132,6 +134,9 @@ pnpm --dir <DSH_HOME>/profiles/web update dsh-session-cleaner
 结束写 `[sweep] done archived=… purged=… skipped=… deleted(task=…,automation=…,im=…)`。
 单条动作形如 `[archive] <id> type=automation age=4.2d`、`[delete] <id> type=task bytes=…`、
 `[skip] type disabled task <id>`。
+`archived=` 只统计本轮**新**归档的数量（已归档的不再重复计数）。
+若某类型只勾了删除未勾归档，每轮开头会多一行 `[sweep] note: type <type> enables delete without archive; …` 提示。
+`[skip] run points to a session that no longer exists: <id>` 表示只剩定时任务 run 记录、会话已不在磁盘上（不会再被重复归档）。
 
 ## 卸载
 
@@ -140,3 +145,11 @@ dsh plugin --profile web remove dsh-session-cleaner
 ```
 
 卸载插件不会恢复已删除的会话数据。首次上线建议把「扫描间隔」临时调小，观察一轮日志里的 `[skip] delete only applies to archived sessions` 与 `[archive]` 行，确认范围后再改回 1440。
+
+## 更新记录
+
+### v0.3.5
+- 修复：种子/衍生任务会话（`isSeeded: true` 带 `parentSession`）被误判为子智能体而永久跳过；现在子智能体只认 `origin: "subagent"`（或 `delegationDepth > 0`）。
+- 修复：已删除会话的定时任务 run 记录每轮被重新归档再 settle（幽灵循环）；现在无会话目录且无存储头的候选会被跳过。
+- 修复：日志 `[sweep] done archived=` 把已归档的会话也计入（虚高），现在只计本轮新归档数。
+- 改进：对「只勾删除未勾归档」的类型增加每轮日志 note 与界面行内提醒。

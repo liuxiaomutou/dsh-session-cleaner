@@ -5,7 +5,7 @@
  *   - automation : `dsh-automation-session-*`  (scheduled-task runs)
  *   - im         : `dsh-im-session-*`, `im:*`, `xiaoyi-listen-*`
  *   - task       : `session-*`                  (ordinary interactive chats)
- *   - subagent   : header.origin === 'subagent' or header.parentSession set
+ *   - subagent   : header.origin === 'subagent' (or delegationDepth > 0)
  *   - other      : everything else
  * Subagent and "other" slots are never touched. Each of the three real types
  * carries its own archive/delete policy, so e.g. task sessions can be deleted
@@ -414,10 +414,22 @@ async function readStoredHeaders(ctx) {
   return headers
 }
 
-/** 会话类型判定：前缀 + 存储头的 origin/parentSession。 */
+/**
+ * 子智能体判定：只看存储头里的 origin / delegationDepth。
+ * 注意：种子/衍生会话（isSeeded: true）同样带 parentSession，但它们是普通任务会话，
+ * 不能因为 parentSession 就把它们当子智能体跳过。
+ */
+function isSubagentHeader(header) {
+  if (header === null || header === undefined) return false
+  if (header.origin === 'subagent') return true
+  if (typeof header.delegationDepth === 'number' && header.delegationDepth > 0) return true
+  return header.isSeeded !== true && typeof header.parentSession === 'string'
+}
+
+/** 会话类型判定：前缀 + 存储头的 origin。 */
 function classify(id, header) {
   if (typeof id !== 'string' || id.length === 0) return 'other'
-  if (header?.origin === 'subagent' || typeof header?.parentSession === 'string') return 'subagent'
+  if (isSubagentHeader(header)) return 'subagent'
   if (id.startsWith(AUTOMATION_PREFIX)) return 'automation'
   for (const prefix of IM_PREFIXES) {
     if (id.startsWith(prefix)) return 'im'
@@ -543,6 +555,14 @@ export async function cleanupOnce(ctx, config) {
     logLine('[sweep] no session type enables archive or delete; skipping')
     return
   }
+  for (const [type, policy] of active) {
+    if (policy.delete && !policy.archive) {
+      logLine(
+        '[sweep] note: type ' + type + ' enables delete without archive; ' +
+          'delete only applies to archived sessions, so unarchived ' + type + ' sessions are never cleaned',
+      )
+    }
+  }
   if (deleteDays < archiveDays && active.some(([, p]) => p.archive && p.delete)) {
     logLine(`[sweep] invalid config: deleteAfterDays(${deleteDays}) < archiveAfterDays(${archiveDays}); skipping`)
     return
@@ -590,6 +610,13 @@ export async function cleanupOnce(ctx, config) {
     }
     const run = runs.get(id)
     const dir = dirs.get(id)
+    if (!dir && header === null) {
+      // 只剩 run 记录（会话目录与存储头都已不存在，之前被删过）。
+      // 不能再当候选，否则每轮都会重新归档再 settle 一遍。
+      logLine('[skip] run points to a session that no longer exists: ' + id)
+      counts.skipped += 1
+      continue
+    }
     if (type === 'automation' && run && run.finishedAt === null && run.status && !TERMINAL_STATUS.has(run.status)) {
       logLine('[skip] active automation run ' + id + ' status=' + run.status)
       counts.skipped += 1
@@ -621,11 +648,13 @@ export async function cleanupOnce(ctx, config) {
       try {
         const changed = await archiveSession(registry, id)
         effectivelyArchived = changed || alreadyArchived
-        if (changed) logLine('[archive] ' + id + ' type=' + type + ' age=' + age.toFixed(1) + 'd')
+        if (changed) {
+          logLine('[archive] ' + id + ' type=' + type + ' age=' + age.toFixed(1) + 'd')
+          counts.archived += 1
+        }
       } catch (error) {
         logLine('[archive] failed ' + id + ': ' + String(error))
       }
-      if (effectivelyArchived) counts.archived += 1
     }
 
     if (!policy.delete) continue
