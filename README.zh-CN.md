@@ -1,4 +1,4 @@
-# 会话清理（dsh-session-cleaner） v0.3.5
+# 会话清理（dsh-session-cleaner） v0.3.6
 
 按**会话类型**分别决定动作（归档 / 删除），不再只清理定时任务会话。
 旧名 `dsh-automation-session-cleaner` v0.2.0 已由本插件取代。
@@ -56,7 +56,8 @@
 
 - 启用自动清理（总开关）
 - **会话类型 × 动作** 矩阵（任务会话 / 定时会话 / 频道会话，各两列：归档、删除）
-- 归档天数、删除天数、扫描间隔（分钟）
+- 每种类型的归档天数、删除天数（直接在每个类型行的 归档/删除 开关后面）
+- 扫描间隔（分钟）
 - 常驻「永久规则」卡片，三条：
   1. 未被归档的会话永远不会被删除 —— 删除只从归档区里删。
   2. 已收藏（置顶）的会话永远不归档、也永不删除 —— 收藏即等于永久保留。
@@ -65,7 +66,7 @@
 - **清理日志**面板：显示最近 200 行清理日志（每 10 秒自动刷新），并在上方给出扫描器运行状态（运行中/未启动）、上次扫描时间、下次扫描时间与日志文件路径；提供「刷新」与「立即扫描」按钮（立即扫描会先弹确认框，再按当前配置执行一轮清理并刷新日志）。
 
 改动即时生效（`Config` 的叶子字段全部标了 `.volatile()`，无需重启、不写盘也不丢）。
-摘要行形如：`归档 7 天 · 删除 30 天 · 每 1440 分钟扫描 · 已启用（任务会话:D · 定时会话:A+D · 频道会话:A+D）`。
+摘要行形如：`每 1440 分钟扫描 · 已启用（任务会话:删除 30 天 · 定时会话:归档 7 天/删除 30 天 · 频道会话:归档 7 天/删除 30 天）`。
 
 同一份表单也挂在插件页的包级配置（`plugins.bundle.config`）与行详情（`plugins.row.config`）上。
 
@@ -80,8 +81,8 @@
 | `types.automation.delete` | `true` | 是否删除**已归档**的定时会话 |
 | `types.im.archive` | `true` | 频道会话是否归档 |
 | `types.im.delete` | `true` | 是否删除**已归档**的频道会话 |
-| `archiveAfterDays` | `7` | 最后活动后多少天归档（1–3650） |
-| `deleteAfterDays` | `30` | 最后活动后多少天从归档区删除（1–3650）；存在「归档+删除」类型时须 ≥ `archiveAfterDays` |
+| `types.<type>.archiveAfterDays` | `7` | 该类型最后活动后多少天归档（1–3650），`<type>` 可为 task / automation / im |
+| `types.<type>.deleteAfterDays` | `30` | 该类型最后活动后多少天从归档区删除（1–3650）；该类型同时勾归档+删除时须 ≥ 它自己的 `archiveAfterDays` |
 | `checkIntervalMinutes` | `1440` | 扫描间隔（分钟，1–1440，默认每天一次） |
 
 「最后活动时间」取值顺序：定时任务运行记录的 `finishedAt` → `startedAt` → 会话目录内最新的 mtime → 存储头的 `createdAt`。
@@ -130,7 +131,7 @@ pnpm --dir <DSH_HOME>/profiles/web update dsh-session-cleaner
 
 （DSH 的 Connection 层会在请求到达插件之前完成鉴权，浏览器侧用同源相对路径 `api/dsh-session-cleaner/logs` 调用。）
 
-每轮扫描开始写 `[sweep] config types=task:-D,automation:AD,im:AD archiveDays=7 deleteDays=30`，
+每轮扫描开始写 `[sweep] config types=task:-D(archive=7d,delete=30d),automation:AD(archive=7d,delete=30d),im:AD(archive=7d,delete=30d)`，
 结束写 `[sweep] done archived=… purged=… skipped=… deleted(task=…,automation=…,im=…)`。
 单条动作形如 `[archive] <id> type=automation age=4.2d`、`[delete] <id> type=task bytes=…`、
 `[skip] type disabled task <id>`。
@@ -147,6 +148,11 @@ dsh plugin --profile web remove dsh-session-cleaner
 卸载插件不会恢复已删除的会话数据。首次上线建议把「扫描间隔」临时调小，观察一轮日志里的 `[skip] delete only applies to archived sessions` 与 `[archive]` 行，确认范围后再改回 1440。
 
 ## 更新记录
+
+### v0.3.6
+- 按类型单独设置天数：`types.<type>.archiveAfterDays` / `types.<type>.deleteAfterDays`（原来全局的 `archiveAfterDays` / `deleteAfterDays` 已移除）。
+- 设置界面：每个类型行内增加归档天数与删除天数的输入框；摘要行同步显示各类型的天数。
+- 配置校验改为逐类型：某类型「归档+删除」且删除天数 < 归档天数时，只跳过该类型（日志 `[sweep] invalid config for type …`）。
 
 ### v0.3.5
 - 修复：种子/衍生任务会话（`isSeeded: true` 带 `parentSession`）被误判为子智能体而永久跳过；现在子智能体只认 `origin: "subagent"`（或 `delegationDepth > 0`）。

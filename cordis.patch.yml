@@ -1,19 +1,24 @@
 # 一次安装即挂载 Host 侧会话清理服务；配置可在设置面板修改（字段均 volatile）。
+# 每种会话类型（task / automation / im）可单独设置归档与删除开关及各自的天数。
 - insert:
     - id: dsh-session-cleaner
       name: 'dsh-session-cleaner'
       config:
         enabled: true
-        archiveAfterDays: 7
-        deleteAfterDays: 30
         checkIntervalMinutes: 1440
         types:
           task:
             archive: false
             delete: true
+            archiveAfterDays: 7
+            deleteAfterDays: 30
           automation:
             archive: true
             delete: true
+            archiveAfterDays: 7
+            deleteAfterDays: 30
           im:
             archive: true
             delete: true
+            archiveAfterDays: 7
+            deleteAfterDays: 30

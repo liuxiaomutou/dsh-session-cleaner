@@ -36,24 +36,25 @@ import {
 
 export const name = 'dsh-session-cleaner'
 
-/** 归档/删除 两个动作的开关对。叶子字段必须 .volatile() 才会进设置表单。 */
-function actionPair(archive, remove) {
+/** 单个会话类型的策略：归档/删除开关 + 各自的天数。叶子字段必须 .volatile() 才会进设置表单。 */
+function typePolicy(archive, remove, archiveDays, deleteDays) {
   return z.object({
     archive: z.boolean().default(archive).volatile(),
     delete: z.boolean().default(remove).volatile(),
+    archiveAfterDays: z.number().step(1).min(1).max(3650).default(archiveDays).volatile(),
+    deleteAfterDays: z.number().step(1).min(1).max(3650).default(deleteDays).volatile(),
   })
 }
 
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
-  archiveAfterDays: z.number().step(1).min(1).max(3650).default(7).volatile(),
-  deleteAfterDays: z.number().step(1).min(1).max(3650).default(30).volatile(),
   checkIntervalMinutes: z.number().step(1).min(1).max(1440).default(1440).volatile(),
-  // 默认：定时任务与 IM 都「归档 + 删除」；普通任务只「删除」，不归档。
+  // 每种会话类型各自设置：归档/删除开关 + 归档天数 + 删除天数。
+  // 默认：定时任务与 IM 都「归档 + 删除」，普通任务只「删除」，不归档。
   types: z.object({
-    task: actionPair(false, true),
-    automation: actionPair(true, true),
-    im: actionPair(true, true),
+    task: typePolicy(false, true, 7, 30),
+    automation: typePolicy(true, true, 7, 30),
+    im: typePolicy(true, true, 7, 30),
   }),
 })
 
@@ -63,9 +64,9 @@ const TASK_PREFIX = 'session-'
 const DAY_MS = 24 * 60 * 60 * 1000
 const TERMINAL_STATUS = new Set(['succeeded', 'failed', 'cancelled', 'skipped'])
 const TYPE_DEFAULTS = {
-  task: { archive: false, delete: true },
-  automation: { archive: true, delete: true },
-  im: { archive: true, delete: true },
+  task: { archive: false, delete: true, archiveAfterDays: 7, deleteAfterDays: 30 },
+  automation: { archive: true, delete: true, archiveAfterDays: 7, deleteAfterDays: 30 },
+  im: { archive: true, delete: true, archiveAfterDays: 7, deleteAfterDays: 30 },
 }
 
 const LOG_CANDIDATES = [
@@ -270,21 +271,33 @@ function intCfg(config, key, fallback, min, max) {
   return Math.max(min, Math.min(max, Math.trunc(n)))
 }
 
-/** 嵌套字段：types.<type>.<action>，缺失时回落默认。 */
-function pairCfg(config, type, action) {
-  const field = config?.types?.[type]?.[action]
-  if (field === undefined || field === null) return TYPE_DEFAULTS[type][action]
+/** 嵌套字段 types.<type>.<key> 的原始值；缺失返回 undefined。 */
+function typeField(config, type, key) {
+  const field = config?.types?.[type]?.[key]
+  if (field === undefined || field === null) return undefined
   const value = typeof field.get === 'function' ? field.get() : field
-  return value === undefined || value === null ? TYPE_DEFAULTS[type][action] : value === true
+  return value === undefined || value === null ? undefined : value
 }
 
-/** 该类型的动作策略；两者都关则整类跳过。 */
+function typeBool(config, type, key) {
+  const value = typeField(config, type, key)
+  return value === undefined ? TYPE_DEFAULTS[type][key] : value === true
+}
+
+function typeDays(config, type, key) {
+  const value = Number(typeField(config, type, key))
+  if (!Number.isFinite(value)) return TYPE_DEFAULTS[type][key]
+  return Math.max(1, Math.min(3650, Math.trunc(value)))
+}
+
+/** 该类型的完整策略（开关 + 各自的归档/删除天数）；两者都关则整类跳过。 */
 function policyOf(config, type) {
-  const policy = {
-    archive: pairCfg(config, type, 'archive'),
-    delete: pairCfg(config, type, 'delete'),
+  return {
+    archive: typeBool(config, type, 'archive'),
+    delete: typeBool(config, type, 'delete'),
+    archiveDays: typeDays(config, type, 'archiveAfterDays'),
+    deleteDays: typeDays(config, type, 'deleteAfterDays'),
   }
-  return policy
 }
 
 function homeFromLogPath(logPath) {
@@ -536,21 +549,32 @@ export async function cleanupOnce(ctx, config) {
     logLine('[sweep] disabled by config')
     return
   }
-  const archiveDays = intCfg(config, 'archiveAfterDays', 7, 1, 3650)
-  const deleteDays = intCfg(config, 'deleteAfterDays', 30, 1, 3650)
   const policies = {
     task: policyOf(config, 'task'),
     automation: policyOf(config, 'automation'),
     im: policyOf(config, 'im'),
   }
-  const active = Object.entries(policies).filter(([, p]) => p.archive || p.delete)
   logLine(
     '[sweep] config types=' +
       Object.entries(policies)
-        .map(([type, p]) => `${type}:${p.archive ? 'A' : '-'}${p.delete ? 'D' : '-'}`)
-        .join(',') +
-      ` archiveDays=${archiveDays} deleteDays=${deleteDays}`,
+        .map(
+          ([type, p]) =>
+            `${type}:${p.archive ? 'A' : '-'}${p.delete ? 'D' : '-'}` +
+            `(archive=${p.archiveDays}d,delete=${p.deleteDays}d)`,
+        )
+        .join(','),
   )
+  const active = []
+  for (const [type, policy] of Object.entries(policies)) {
+    if (!policy.archive && !policy.delete) continue
+    if (policy.archive && policy.delete && policy.deleteDays < policy.archiveDays) {
+      logLine(
+        `[sweep] invalid config for type ${type}: deleteAfterDays(${policy.deleteDays}) < archiveAfterDays(${policy.archiveDays}); skipping this type`,
+      )
+      continue
+    }
+    active.push([type, policy])
+  }
   if (active.length === 0) {
     logLine('[sweep] no session type enables archive or delete; skipping')
     return
@@ -562,10 +586,6 @@ export async function cleanupOnce(ctx, config) {
           'delete only applies to archived sessions, so unarchived ' + type + ' sessions are never cleaned',
       )
     }
-  }
-  if (deleteDays < archiveDays && active.some(([, p]) => p.archive && p.delete)) {
-    logLine(`[sweep] invalid config: deleteAfterDays(${deleteDays}) < archiveAfterDays(${archiveDays}); skipping`)
-    return
   }
   const home = await resolveHome(ctx)
   if (!home) {
@@ -644,7 +664,7 @@ export async function cleanupOnce(ctx, config) {
       && registry.archivedSessionIds.includes(id)
     let effectivelyArchived = alreadyArchived
 
-    if (policy.archive && age >= archiveDays) {
+    if (policy.archive && age >= policy.archiveDays) {
       try {
         const changed = await archiveSession(registry, id)
         effectivelyArchived = changed || alreadyArchived
@@ -658,7 +678,7 @@ export async function cleanupOnce(ctx, config) {
     }
 
     if (!policy.delete) continue
-    if (age < deleteDays) continue
+    if (age < policy.deleteDays) continue
     // 删除只作用于「已在归档区」的会话：没有归档的会话一律不动，
     // 无论该类型是否勾了自动归档（手动归档的会话同样适用）。
     if (!effectivelyArchived) {

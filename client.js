@@ -39,25 +39,24 @@ window.__ModuleLoader__.load({
 
     const DEFAULTS = {
       enabled: true,
-      archiveAfterDays: 7,
-      deleteAfterDays: 30,
       checkIntervalMinutes: 1440,
       types: {
-        // 普通任务会话：只删除，不归档。
-        task: { archive: false, delete: true },
+        // 普通任务会话：只删除，不归档；默认 7 天归档 / 30 天删除。
+        task: { archive: false, delete: true, archiveAfterDays: 7, deleteAfterDays: 30 },
         // 定时任务会话：归档 + 删除。
-        automation: { archive: true, delete: true },
+        automation: { archive: true, delete: true, archiveAfterDays: 7, deleteAfterDays: 30 },
         // IM / 小艺会话：归档 + 删除。
-        im: { archive: true, delete: true },
+        im: { archive: true, delete: true, archiveAfterDays: 7, deleteAfterDays: 30 },
       },
     }
 
     // 常驻规则行（永久生效，与开关无关）。
     const RULES = ['rule1', 'rule2', 'rule3']
 
+    const TYPE_KEYS = ['archive', 'delete', 'archiveAfterDays', 'deleteAfterDays']
+
     const LIMITS = {
-      archiveAfterDays: { min: 1, max: 3650 },
-      deleteAfterDays: { min: 1, max: 3650 },
+      days: { min: 1, max: 3650 },
       checkIntervalMinutes: { min: 1, max: 1440 },
     }
 
@@ -76,7 +75,7 @@ window.__ModuleLoader__.load({
         enabled: '启用自动清理',
         enabledHint: '关闭后不再归档或删除任何会话（定时器仍在，只是不再动手）。',
         typesTitle: '会话类型 × 动作',
-        typesHint: '两个开关都不选 = 该类会话永不清理；只勾删除 = 只删除已被归档的该类会话。',
+        typesHint: '每种类型可单独设置归档/删除的开关和天数；两个开关都不选 = 该类会话永不清理；只勾删除 = 只删除已被归档的该类会话。',
         colArchive: '归档',
         colDelete: '删除',
         type_task: '任务会话',
@@ -86,13 +85,9 @@ window.__ModuleLoader__.load({
         type_im: '频道会话',
         type_imHint: 'IM / 频道（dsh-im-session-*、im:*）与小艺监听（xiaoyi-listen-*）会话。',
         neverTouched: '子智能体会话（subagent）与未知前缀的会话永不会被清理；已收藏（置顶）的会话同样永不清理。',
-        archiveAfterDays: '归档天数',
-        archiveAfterDaysHint: '会话最后活动后多少天标记为归档。',
-        deleteAfterDays: '删除天数',
-        deleteAfterDaysHint: '会话最后活动后多少天从归档区删除日志与投影缓存；未归档的会话不受影响。',
         checkIntervalMinutes: '扫描间隔（分钟）',
         checkIntervalMinutesHint: '清理服务多久检查一次，默认 1440 分钟（每天一次）。',
-        invalidRange: '删除天数不能小于归档天数，否则清理会被跳过。',
+        invalidRange: '删除天数不能小于归档天数，否则该类型的清理会被跳过。',
         noAction: '所有会话类型的动作都关掉了，清理不会做任何事。',
         rulesTitle: '永久规则（不受上面的开关影响）',
         rule1: '未被归档的会话永远不会被删除 —— 删除只从归档区里删。',
@@ -100,7 +95,9 @@ window.__ModuleLoader__.load({
         rule3: '子智能体会话与未知前缀的会话永不被清理；仍在运行或已打开的会话本轮跳过。',
         deleteOnlyArchived: '删除只从归档区删除：只有已被归档、且没有被收藏的会话才会被删；从未归档的会话（包括没勾归档的类型）即使到了删除天数也不会被清理。',
         typeDeleteOnly: '只勾「删除」未勾「归档」：未归档的这类会话永远不会被清理（删除只作用于已归档会话）。',
-        summary: '归档 {archive} 天 · 删除 {delete} 天 · 每 {interval} 分钟扫描 · ',
+        markArchive: '归档 {days} 天',
+        markDelete: '删除 {days} 天',
+        summary: '每 {interval} 分钟扫描 · ',
         summaryTypes: '（{types}）',
         summaryOn: '已启用',
         summaryOff: '已停用',
@@ -136,7 +133,7 @@ window.__ModuleLoader__.load({
         enabled: 'Enable automatic cleanup',
         enabledHint: 'When off, nothing is archived or deleted (the timer keeps running).',
         typesTitle: 'Session types × actions',
-        typesHint: 'Both switches off = never clean that type; delete only = only delete sessions of that type that are already archived.',
+        typesHint: 'Each type has its own archive/delete switches and day counts; both switches off = never clean that type; delete only = only delete sessions of that type that are already archived.',
         colArchive: 'Archive',
         colDelete: 'Delete',
         type_task: 'Task sessions',
@@ -146,14 +143,9 @@ window.__ModuleLoader__.load({
         type_im: 'Channel sessions',
         type_imHint: 'IM / channel sessions (dsh-im-session-*, im:*) and XiaoYi listen sessions (xiaoyi-listen-*).',
         neverTouched: 'Subagent sessions and unknown id prefixes are never touched; favorited (pinned) sessions are never cleaned either.',
-        archiveAfterDays: 'Archive after (days)',
-        archiveAfterDaysHint: 'Days after the last activity before a session is marked archived.',
-        deleteAfterDays: 'Delete after (days)',
-        deleteAfterDaysHint:
-          'Days after the last activity before an archived session is removed from the archive (log and projection cache); sessions that were never archived are unaffected.',
         checkIntervalMinutes: 'Scan interval (minutes)',
         checkIntervalMinutesHint: 'How often the sweeper runs; default 1440 minutes (once a day).',
-        invalidRange: 'Delete days must be greater than or equal to archive days, otherwise the sweep is skipped.',
+        invalidRange: 'Delete days must be greater than or equal to archive days, otherwise that type is skipped.',
         noAction: 'Every session type has both actions off, so the sweep does nothing.',
         rulesTitle: 'Permanent rules (independent of the switches above)',
         rule1: 'Sessions that were never archived are never deleted — deletion only removes from the archive.',
@@ -161,7 +153,9 @@ window.__ModuleLoader__.load({
         rule3: 'Subagent sessions and unknown id prefixes are never touched; sessions still running or open are skipped this round.',
         deleteOnlyArchived: 'Delete only removes from the archive: only archived sessions that are not favorited are removed; sessions that were never archived (including types without archiving) stay untouched even past the delete threshold.',
         typeDeleteOnly: 'Delete is on but archive is off: unarchived sessions of this type will never be cleaned (delete only applies to archived sessions).',
-        summary: 'Archive {archive}d · delete {delete}d · scan every {interval}m · ',
+        markArchive: 'archive {days}d',
+        markDelete: 'delete {days}d',
+        summary: 'scan every {interval}m · ',
         summaryTypes: ' ({types})',
         summaryOn: 'enabled',
         summaryOff: 'disabled',
@@ -244,6 +238,10 @@ window.__ModuleLoader__.load({
       matrixHeadLabel: { flex: '1 1 auto', fontSize: 12, lineHeight: '18px', color: tokens.caption },
       matrixHeadCell: { flex: '0 0 56px', textAlign: 'center', fontSize: 12, lineHeight: '18px', color: tokens.caption },
       matrixRow: { display: 'flex', alignItems: 'center', gap: 12 },
+      typeRow: { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '0.5px solid ' + tokens.border },
+      typeActions: { display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
+      typeAction: { display: 'flex', alignItems: 'center', gap: 6 },
+      actionLabel: { fontSize: 13, lineHeight: '20px', color: tokens.secondary, minWidth: 30 },
       matrixCell: { flex: '0 0 56px', display: 'flex', justifyContent: 'center' },
       input: {
         boxSizing: 'border-box',
@@ -397,6 +395,10 @@ window.__ModuleLoader__.load({
           const raw = source?.types?.[type]?.[action]
           return raw === undefined || raw === null ? DEFAULTS.types[type][action] : raw === true
         },
+        typeDayOf: (type, key) => {
+          const raw = source?.types?.[type]?.[key]
+          return raw === undefined || raw === null ? DEFAULTS.types[type][key] : raw
+        },
       }
     }
 
@@ -454,22 +456,16 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 会话类型 × 动作 的开关矩阵。 */
-    function TypeMatrix({ t, disabled, typeValueOf, onToggle }) {
+    /** 每种会话类型：归档/删除开关 + 各自的天数。 */
+    function TypeMatrix({ t, disabled, typeValueOf, typeDayOf, onToggle, onDays }) {
       return h(
         'div',
         { style: styles.matrix, 'data-dsh-session-cleaner': 'types' },
-        h(
-          'div',
-          { style: styles.matrixHead },
-          h('span', { style: styles.matrixHeadLabel }, t('typesHint')),
-          h('span', { style: styles.matrixHeadCell }, t('colArchive')),
-          h('span', { style: styles.matrixHeadCell }, t('colDelete')),
-        ),
+        h('p', { style: styles.hint }, t('typesHint')),
         ...TYPES.map((type) =>
           h(
             'div',
-            { key: type, style: styles.matrixRow, 'data-dsh-session-cleaner': 'type-' + type },
+            { key: type, style: styles.typeRow, 'data-dsh-session-cleaner': 'type-' + type },
             h(
               'div',
               { style: styles.rowText },
@@ -485,21 +481,41 @@ window.__ModuleLoader__.load({
             ),
             h(
               'div',
-              { style: styles.matrixCell },
-              h(Toggle, {
-                checked: typeValueOf(type, 'archive'),
-                disabled,
-                onChange: (next) => onToggle(type, 'archive', next),
-              }),
-            ),
-            h(
-              'div',
-              { style: styles.matrixCell },
-              h(Toggle, {
-                checked: typeValueOf(type, 'delete'),
-                disabled,
-                onChange: (next) => onToggle(type, 'delete', next),
-              }),
+              { style: styles.typeActions },
+              h(
+                'div',
+                { style: styles.typeAction, 'data-dsh-session-cleaner': 'type-' + type + '-archive' },
+                h(Toggle, {
+                  checked: typeValueOf(type, 'archive'),
+                  disabled,
+                  onChange: (next) => onToggle(type, 'archive', next),
+                }),
+                h('span', { style: styles.actionLabel }, t('colArchive')),
+                h(NumberInput, {
+                  value: typeDayOf(type, 'archiveAfterDays'),
+                  limits: LIMITS.days,
+                  disabled,
+                  suffix: t('days'),
+                  onCommit: (next) => onDays(type, 'archiveAfterDays', next),
+                }),
+              ),
+              h(
+                'div',
+                { style: styles.typeAction, 'data-dsh-session-cleaner': 'type-' + type + '-delete' },
+                h(Toggle, {
+                  checked: typeValueOf(type, 'delete'),
+                  disabled,
+                  onChange: (next) => onToggle(type, 'delete', next),
+                }),
+                h('span', { style: styles.actionLabel }, t('colDelete')),
+                h(NumberInput, {
+                  value: typeDayOf(type, 'deleteAfterDays'),
+                  limits: LIMITS.days,
+                  disabled,
+                  suffix: t('days'),
+                  onCommit: (next) => onDays(type, 'deleteAfterDays', next),
+                }),
+              ),
             ),
           ),
         ),
@@ -508,7 +524,7 @@ window.__ModuleLoader__.load({
     }
 
     function SettingsBody({ scope, t, compact }) {
-      const { snapshot, valueOf, typeValueOf } = useScopeValues(scope)
+      const { snapshot, valueOf, typeValueOf, typeDayOf } = useScopeValues(scope)
       const [writeState, setWriteState] = React.useState(undefined)
 
       const writable = snapshot.writable === true
@@ -532,14 +548,17 @@ window.__ModuleLoader__.load({
       const setTypeField = (type, action, value) =>
         write([{ op: 'set', path: ['types', type, action], value }])
 
+      const setTypeDays = (type, key, value) =>
+        write([{ op: 'set', path: ['types', type, key], value }])
+
       const reset = () => {
         if (!scope || typeof scope.mutate !== 'function') return
         const ops = Object.keys(DEFAULTS)
           .filter((key) => key !== 'types')
           .map((key) => ({ op: 'unset', path: [key] }))
         for (const type of TYPES) {
-          for (const action of ['archive', 'delete']) {
-            ops.push({ op: 'unset', path: ['types', type, action] })
+          for (const key of TYPE_KEYS) {
+            ops.push({ op: 'unset', path: ['types', type, key] })
           }
         }
         write(ops)
@@ -553,10 +572,13 @@ window.__ModuleLoader__.load({
         return h('p', { style: styles.intro }, t('unavailable'))
       }
 
-      const archiveDays = valueOf('archiveAfterDays')
-      const deleteDays = valueOf('deleteAfterDays')
       const anyAction = TYPES.some((type) => typeValueOf(type, 'archive') || typeValueOf(type, 'delete'))
-      const anyPaired = TYPES.some((type) => typeValueOf(type, 'archive') && typeValueOf(type, 'delete'))
+      const invalidRange = TYPES.some(
+        (type) =>
+          typeValueOf(type, 'archive') &&
+          typeValueOf(type, 'delete') &&
+          typeDayOf(type, 'deleteAfterDays') < typeDayOf(type, 'archiveAfterDays'),
+      )
 
       return h(
         'div',
@@ -586,35 +608,18 @@ window.__ModuleLoader__.load({
             }),
           }),
           h('h3', { style: styles.sectionTitle }, t('typesTitle')),
-          h(TypeMatrix, { t, disabled, typeValueOf, onToggle: setTypeField }),
+          h(TypeMatrix, {
+            t,
+            disabled,
+            typeValueOf,
+            typeDayOf,
+            onToggle: setTypeField,
+            onDays: setTypeDays,
+          }),
         ),
         h(
           'div',
           { style: styles.card },
-          h(Field, {
-            t,
-            label: t('archiveAfterDays'),
-            hint: t('archiveAfterDaysHint'),
-            children: h(NumberInput, {
-              value: archiveDays,
-              limits: LIMITS.archiveAfterDays,
-              disabled,
-              suffix: t('days'),
-              onCommit: (next) => setField('archiveAfterDays', next),
-            }),
-          }),
-          h(Field, {
-            t,
-            label: t('deleteAfterDays'),
-            hint: t('deleteAfterDaysHint'),
-            children: h(NumberInput, {
-              value: deleteDays,
-              limits: LIMITS.deleteAfterDays,
-              disabled,
-              suffix: t('days'),
-              onCommit: (next) => setField('deleteAfterDays', next),
-            }),
-          }),
           h(Field, {
             t,
             label: t('checkIntervalMinutes'),
@@ -628,7 +633,7 @@ window.__ModuleLoader__.load({
             }),
           }),
         ),
-        deleteDays < archiveDays && anyPaired ? h('p', { style: styles.warning }, t('invalidRange')) : null,
+        invalidRange ? h('p', { style: styles.warning }, t('invalidRange')) : null,
         anyAction ? null : h('p', { style: styles.warning }, t('noAction')),
         TYPES.some((type) => typeValueOf(type, 'delete') && !typeValueOf(type, 'archive'))
           ? h('p', { style: styles.hint }, t('deleteOnlyArchived'))
@@ -640,20 +645,20 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function summarize({ t, valueOf, typeValueOf }) {
+    function summarize({ t, valueOf, typeValueOf, typeDayOf }) {
       const on = valueOf('enabled') !== false
       const marks = TYPES.map((type) => {
-        const archive = typeValueOf(type, 'archive')
-        const remove = typeValueOf(type, 'delete')
-        const flag = archive && remove ? 'A+D' : archive ? 'A' : remove ? 'D' : t('dash')
-        return t('type_' + type) + ':' + flag
+        const parts = []
+        if (typeValueOf(type, 'archive')) {
+          parts.push(t('markArchive', { days: String(typeDayOf(type, 'archiveAfterDays')) }))
+        }
+        if (typeValueOf(type, 'delete')) {
+          parts.push(t('markDelete', { days: String(typeDayOf(type, 'deleteAfterDays')) }))
+        }
+        return t('type_' + type) + ':' + (parts.length ? parts.join('/') : t('dash'))
       }).join(' · ')
       return (
-        t('summary', {
-          archive: String(valueOf('archiveAfterDays')),
-          delete: String(valueOf('deleteAfterDays')),
-          interval: String(valueOf('checkIntervalMinutes')),
-        }) +
+        t('summary', { interval: String(valueOf('checkIntervalMinutes')) }) +
         (on ? t('summaryOn') : t('summaryOff')) +
         t('summaryTypes', { types: marks })
       )
@@ -820,8 +825,8 @@ window.__ModuleLoader__.load({
 
     /** summary 视图只给一行文字；hook 必须在同一组件里无条件调用。 */
     function SummaryLine({ scope, t }) {
-      const { valueOf, typeValueOf } = useScopeValues(scope)
-      return h('span', null, summarize({ t, valueOf, typeValueOf }))
+      const { valueOf, typeValueOf, typeDayOf } = useScopeValues(scope)
+      return h('span', null, summarize({ t, valueOf, typeValueOf, typeDayOf }))
     }
 
     /** 插件页：包级配置块（view='summary' 给一行说明，view='page' 给表单）。 */
