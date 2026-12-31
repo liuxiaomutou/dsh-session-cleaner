@@ -1,4 +1,4 @@
-# 会话清理（dsh-session-cleaner） v0.3.6
+# 会话清理（dsh-session-cleaner） v0.3.7
 
 按**会话类型**分别决定动作（归档 / 删除），不再只清理定时任务会话。
 旧名 `dsh-automation-session-cleaner` v0.2.0 已由本插件取代。
@@ -148,6 +148,9 @@ dsh plugin --profile web remove dsh-session-cleaner
 卸载插件不会恢复已删除的会话数据。首次上线建议把「扫描间隔」临时调小，观察一轮日志里的 `[skip] delete only applies to archived sessions` 与 `[archive]` 行，确认范围后再改回 1440。
 
 ## 更新记录
+
+### v0.3.7
+- 修复：设置页每个会话类型块出现大段空白——类型行改为横向 flex 布局，`rowText` 的 `flex: 1 1 160px` 不再被当成高度基准；窄屏下动作条自动换行。
 
 ### v0.3.6
 - 按类型单独设置天数：`types.<type>.archiveAfterDays` / `types.<type>.deleteAfterDays`（原来全局的 `archiveAfterDays` / `deleteAfterDays` 已移除）。
